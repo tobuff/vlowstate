@@ -166,6 +166,9 @@ class ForegroundLiveCoordinatorTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         @Volatile
+        var now: Long = fixedNow
+
+        @Volatile
         var delayGate: CompletableDeferred<Unit>? = null
 
         val coordinator: ForegroundLiveCoordinator = ForegroundLiveCoordinator(
@@ -175,7 +178,7 @@ class ForegroundLiveCoordinatorTest {
             snapshotRefresher = snapshot,
             sslSocketFactory = sslSocketFactory,
             backoff = LiveBackoff(random = { 0.5 }),
-            clock = { fixedNow },
+            clock = { now },
             delayMillis = { millis ->
                 delays.add(millis)
                 delayGate?.await()
@@ -775,6 +778,40 @@ class ForegroundLiveCoordinatorTest {
             fixture.transport.keepAliveCalls.toList(),
         )
         assertEquals(listOf(1000L), fixture.delays.toList())
+    }
+
+    @Test
+    fun silenceTriggersFullRepublishOnNextKeepAliveThenReturnsToSuppress() = withFixture { fixture ->
+        fixture.coordinator.start(101L)
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        awaitCondition {
+            fixture.transport.keepAliveCalls.size == 1 &&
+                fixture.snapshot.sites.size == 1
+        }
+        assertEquals(listOf(portalId to false), fixture.transport.keepAliveCalls.toList())
+
+        // Ohne eingehende Nachricht über das 60-Sekunden-Fenster (GX-/Bridge-Ausfall)
+        // wird beim nächsten Takt wieder leer gesendet, damit der GX alles republiziert.
+        fixture.now += VrmMqttConfig.KEEPALIVE_RESYNC_SILENCE_MILLIS
+        fixture.keepAliveTicks.trySend(Unit)
+        awaitCondition { fixture.transport.keepAliveCalls.size == 2 }
+        assertEquals(
+            listOf(portalId to false, portalId to false),
+            fixture.transport.keepAliveCalls.toList(),
+        )
+
+        // Eingehende Nachricht setzt die Stille zurück; der nächste Takt sendet suppress.
+        fixture.transport.emit(
+            "N/$portalId/system/0/Dc/Battery/Soc",
+            """{"value":71.0}""",
+        )
+        fixture.now += 1_000L
+        fixture.keepAliveTicks.trySend(Unit)
+        awaitCondition { fixture.transport.keepAliveCalls.size == 3 }
+        assertEquals(
+            listOf(portalId to false, portalId to false, portalId to true),
+            fixture.transport.keepAliveCalls.toList(),
+        )
     }
 
     companion object {

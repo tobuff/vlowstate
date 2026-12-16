@@ -7,7 +7,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,7 +27,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.tobuff.vlowstate.R
@@ -36,7 +34,6 @@ import io.github.tobuff.vlowstate.data.live.LiveConnectionError
 import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadError
 import io.github.tobuff.vlowstate.domain.model.DataPoint
 import io.github.tobuff.vlowstate.domain.model.Measurement
-import io.github.tobuff.vlowstate.domain.model.MeasurementSource
 import java.time.ZoneId
 import java.util.Locale
 
@@ -105,6 +102,61 @@ fun DashboardApp(
                 }
             }
 
+            val current = state.current
+            if (current != null) {
+                val snapshot = current.snapshot.withFreshness(
+                    System.currentTimeMillis(),
+                    current.freshnessMaxAgeMillis,
+                )
+                val measurements = snapshot.measurements()
+                MeasurementTile(
+                    dataPoint = DataPoint.PV_POWER,
+                    measurement = measurements.getValue(DataPoint.PV_POWER),
+                    locale = locale,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    MeasurementTile(
+                        dataPoint = DataPoint.GRID_NET_POWER,
+                        measurement = measurements.getValue(DataPoint.GRID_NET_POWER),
+                        locale = locale,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MeasurementTile(
+                        dataPoint = DataPoint.CONSUMPTION,
+                        measurement = measurements.getValue(DataPoint.CONSUMPTION),
+                        locale = locale,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                MeasurementTile(
+                    dataPoint = DataPoint.BATTERY_SOC,
+                    measurement = measurements.getValue(DataPoint.BATTERY_SOC),
+                    locale = locale,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else if (state.isLoading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        text = stringResource(R.string.dashboard_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            } else if (error == null) {
+                Text(
+                    text = stringResource(R.string.dashboard_no_data),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             Button(
                 onClick = {
                     if (!state.isLoading) {
@@ -126,78 +178,6 @@ fun DashboardApp(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.dashboard_change_installation))
-            }
-
-            val current = state.current
-            if (current != null) {
-                val snapshot = current.snapshot.withFreshness(
-                    System.currentTimeMillis(),
-                    current.freshnessMaxAgeMillis,
-                )
-                val measurements = snapshot.measurements()
-                val displayPoints = listOf(
-                    DataPoint.BATTERY_SOC,
-                    DataPoint.PV_POWER,
-                    DataPoint.CONSUMPTION,
-                    DataPoint.GRID_NET_POWER,
-                )
-                val tiles = displayPoints.mapNotNull { point ->
-                    measurements[point]?.let { point to it }
-                }
-                val twoColumns = LocalConfiguration.current.screenWidthDp >= 600
-                if (twoColumns) {
-                    tiles.chunked(2).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            rowItems.forEach { (point, measurement) ->
-                                MeasurementTile(
-                                    dataPoint = point,
-                                    measurement = measurement,
-                                    locale = locale,
-                                    zoneId = zoneId,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                } else {
-                    tiles.forEach { (point, measurement) ->
-                        MeasurementTile(
-                            dataPoint = point,
-                            measurement = measurement,
-                            locale = locale,
-                            zoneId = zoneId,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.dashboard_live_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (state.isLoading) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CircularProgressIndicator()
-                    Text(
-                        text = stringResource(R.string.dashboard_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            } else if (error == null) {
-                Text(
-                    text = stringResource(R.string.dashboard_no_data),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
@@ -249,7 +229,6 @@ private fun MeasurementTile(
     dataPoint: DataPoint,
     measurement: Measurement,
     locale: Locale,
-    zoneId: ZoneId,
     modifier: Modifier = Modifier,
 ) {
     val displayStatus = DashboardFormatter.displayStatus(measurement.status)
@@ -279,38 +258,6 @@ private fun MeasurementTile(
             if (dataPoint == DataPoint.GRID_NET_POWER) {
                 Text(
                     text = stringResource(R.string.dashboard_grid_net_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (valueText != null) {
-                // REST-Werte tragen einen echten VRM-Messzeitpunkt; MQTT-Werte
-                // haben keinen Messzeitpunkt und zeigen ausschließlich die
-                // lokale Empfangszeit, nie als Messzeitpunkt beschriftet.
-                measurement.timestamp?.let { timestamp ->
-                    Text(
-                        text = stringResource(
-                            R.string.dashboard_value_time,
-                            DashboardFormatter.formatValueTime(timestamp.epochMillis, zoneId, locale),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (measurement.source == MeasurementSource.VRM_MQTT) {
-                    measurement.receivedAt?.let { receivedAt ->
-                        Text(
-                            text = stringResource(
-                                R.string.dashboard_received_time,
-                                DashboardFormatter.formatValueTime(receivedAt.epochMillis, zoneId, locale),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(measurement.source.labelRes()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -381,13 +328,6 @@ private fun DashboardDisplayStatus.labelRes(): Int = when (this) {
     DashboardDisplayStatus.CURRENT -> R.string.dashboard_status_current
     DashboardDisplayStatus.STALE -> R.string.dashboard_status_stale
     DashboardDisplayStatus.UNAVAILABLE -> R.string.dashboard_status_unavailable
-}
-
-@StringRes
-private fun MeasurementSource.labelRes(): Int = when (this) {
-    MeasurementSource.VRM_MQTT -> R.string.dashboard_source_mqtt
-    MeasurementSource.VRM_REST_LIVE -> R.string.dashboard_source_rest
-    MeasurementSource.VRM_STATS -> R.string.dashboard_source_stats
 }
 
 @StringRes

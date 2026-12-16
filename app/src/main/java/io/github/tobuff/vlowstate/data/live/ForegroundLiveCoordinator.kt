@@ -74,8 +74,10 @@ fun interface LiveSnapshotRefresher {
  *   oder ungültigem/fehlendem Token keine Endlos-Retries.
  * - Nur bei aktiver Vordergrund-Sitzung wird der eng begrenzte, strikt
  *   lesende GX-Keepalive (`R/<portal-id>/keepalive`) genutzt: initial leer,
- *   danach alle 30 s mit `suppress-republish`. Kein `W/`-Topic, keine
- *   Steuerung und keine generische Publish-Operation.
+ *   danach alle 30 s mit `suppress-republish`. Nach längerer Datenstille
+ *   (z. B. nach einem GX-/Bridge-Ausfall) wird beim nächsten Takt erneut der
+ *   leere Payload gesendet, damit der GX alle Topics neu veröffentlicht.
+ *   Kein `W/`-Topic, keine Steuerung und keine generische Publish-Operation.
  */
 class ForegroundLiveCoordinator(
     private val tokenRepository: TokenRepository,
@@ -110,6 +112,10 @@ class ForegroundLiveCoordinator(
 
     @Volatile
     private var generation: Long = 0L
+
+    /** Lokaler Zeitpunkt der letzten eingehenden MQTT-Nachricht der aktiven Sitzung. */
+    @Volatile
+    private var lastInboundAtMillis: Long = 0L
 
     override suspend fun start(siteId: Long) = controlMutex.withLock {
         if (siteId <= 0L) return@withLock
@@ -308,6 +314,7 @@ class ForegroundLiveCoordinator(
 
                 override fun onMessage(topic: String, payload: ByteArray) {
                     if (generation == sessionGeneration) {
+                        lastInboundAtMillis = clock()
                         processMessage(
                             siteId = siteId,
                             portalId = connection.portalId,
@@ -409,6 +416,7 @@ class ForegroundLiveCoordinator(
             }
 
             attempt = 0
+            lastInboundAtMillis = clock()
             _state.value = LiveConnectionState(
                 status = LiveConnectionStatus.LIVE,
                 siteId = siteId,
@@ -419,7 +427,9 @@ class ForegroundLiveCoordinator(
             // Der GX veröffentlicht Wertänderungen nur, solange er durch
             // einen Keepalive-Read-Request "alive" ist. Initial leer weckt
             // ihn; danach hält der 30-Sekunden-Takt ihn mit suppress-republish
-            // aktiv, ohne alle Topics neu zu senden.
+            // aktiv, ohne alle Topics neu zu senden. Nach längerer Datenstille
+            // (z. B. GX-/Bridge-Ausfall) wird der leere Payload erneut
+            // gesendet, damit alle Topics wieder veröffentlicht werden.
             val initialKeepAliveError = sendKeepAlive(
                 portalId = connection.portalId,
                 suppressRepublish = false,
@@ -465,9 +475,11 @@ class ForegroundLiveCoordinator(
                     while (currentCoroutineContext().isActive && generation == sessionGeneration) {
                         keepAliveWait(keepAliveIntervalMillis)
                         if (generation != sessionGeneration) break
+                        val silentForMillis = clock() - lastInboundAtMillis
                         val keepAliveError = sendKeepAlive(
                             portalId = connection.portalId,
-                            suppressRepublish = true,
+                            suppressRepublish = silentForMillis <
+                                VrmMqttConfig.KEEPALIVE_RESYNC_SILENCE_MILLIS,
                         )
                         if (keepAliveError != null) {
                             runCatching { transport.disconnect() }

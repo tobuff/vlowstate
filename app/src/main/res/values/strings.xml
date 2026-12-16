@@ -81,12 +81,6 @@
     <string name="dashboard_label_grid_export">Netzeinspeisung (15 min)</string>
     <string name="dashboard_label_grid_net">Netzleistung</string>
     <string name="dashboard_grid_net_hint">Positiv = Bezug, negativ = Einspeisung</string>
-    <string name="dashboard_value_time">Wert vom %1$s</string>
-    <string name="dashboard_received_time">Empfangen: %1$s</string>
-    <string name="dashboard_source_mqtt">Quelle: MQTT-Live</string>
-    <string name="dashboard_source_rest">Quelle: VRM (REST)</string>
-    <string name="dashboard_source_stats">Quelle: VRM-Statistik</string>
-    <string name="dashboard_live_hint">Live-Werte (Momentanwerte) werden beim Empfang aktualisiert. 15-Minuten-Mittelwerte sind den Widgets vorbehalten.</string>
     <string name="dashboard_live_connecting">Verbinde …</string>
     <string name="dashboard_live_live">Live</string>
     <string name="dashboard_live_reconnecting">Wiederverbindung …</string>

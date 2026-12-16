@@ -36,6 +36,14 @@ object VrmMqttConfig {
      * 60-Sekunden-Timeout von `dbus-flashmq`).
      */
     const val KEEPALIVE_INTERVAL_MILLIS: Long = 30_000L
+
+    /**
+     * Ohne eingehende MQTT-Nachricht über mindestens zwei Keepalive-Intervalle
+     * (entspricht dem 60-Sekunden-alive-Timeout des GX) gilt die Datenquelle
+     * als stumm; der nächste Keepalive wird dann wieder leer gesendet, um
+     * einen vollständigen Republish auszulösen.
+     */
+    const val KEEPALIVE_RESYNC_SILENCE_MILLIS: Long = 2 * KEEPALIVE_INTERVAL_MILLIS
     const val KEEPALIVE_PAYLOAD_SUPPRESS_REPUBLISH: String =
         "{\"keepalive-options\":[\"suppress-republish\"]}"
 
