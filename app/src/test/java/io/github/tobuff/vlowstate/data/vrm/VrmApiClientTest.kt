@@ -3,6 +3,8 @@
 
 package io.github.tobuff.vlowstate.data.vrm
 
+import io.github.tobuff.vlowstate.domain.model.DataPoint
+import io.github.tobuff.vlowstate.domain.model.MeasurementUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -19,6 +21,11 @@ import java.util.concurrent.TimeUnit
 class VrmApiClientTest {
     private lateinit var server: MockWebServer
     private val fakeToken = "test-token-not-a-real-secret-12345"
+
+    private fun fixture(name: String): String =
+        checkNotNull(javaClass.getResource("/fixtures/$name")) {
+            "Fixture fehlt: $name"
+        }.readText()
 
     @Before
     fun setUp() {
@@ -342,6 +349,96 @@ class VrmApiClientTest {
         assertTrue(error is VrmApiError.Forbidden)
         assertFalse(result.toString().contains(fakeToken))
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun getStats_usesGetWithConfirmedQueryAndTranslatesSnapshot() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(fixture("stats_venus_15min.json")),
+        )
+
+        val result = client().getStats(
+            idSite = 101L,
+            startSeconds = 1699915500L,
+            endSeconds = 1700001900L,
+            type = VrmStatsType.VENUS,
+        )
+
+        assertTrue(result is VrmApiResult.Success)
+        val snapshot = (result as VrmApiResult.Success).value
+        val soc = snapshot.measurement(DataPoint.BATTERY_SOC)
+        assertEquals(55.4, soc.value!!, 0.0001)
+        assertEquals(MeasurementUnit.PERCENT, soc.unit)
+        assertFalse(result.toString().contains(fakeToken))
+
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals(
+            "/installations/101/stats?start=1699915500&end=1700001900&type=venus&interval=15mins",
+            request.path,
+        )
+        assertEquals("Token $fakeToken", request.getHeader("x-authorization"))
+        assertEquals("application/json", request.getHeader("Accept"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun getStats_liveFeedMapsForbiddenWithoutRetry() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .setBody(
+                    """{"success":false,"errors":"You don't have sufficient rights to perform this action.","error_code":"forbidden"}""",
+                ),
+        )
+
+        val result = client(maxAttempts = 3).getStats(
+            idSite = 101L,
+            startSeconds = 1699915500L,
+            endSeconds = 1700001900L,
+            type = VrmStatsType.LIVE_FEED,
+        )
+
+        assertTrue(result is VrmApiResult.Failure)
+        val error = (result as VrmApiResult.Failure).error
+        assertTrue(error is VrmApiError.Forbidden)
+        assertFalse(result.toString().contains(fakeToken))
+        assertEquals(1, server.requestCount)
+        assertEquals(
+            "/installations/101/stats?start=1699915500&end=1700001900&type=live_feed&interval=15mins",
+            server.takeRequest().path,
+        )
+    }
+
+    @Test
+    fun getStats_invalidJsonReturnsInvalidResponse() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("kein json"))
+
+        val result = client().getStats(
+            idSite = 101L,
+            startSeconds = 1699915500L,
+            endSeconds = 1700001900L,
+            type = VrmStatsType.VENUS,
+        )
+
+        assertTrue(result is VrmApiResult.Failure)
+        assertTrue((result as VrmApiResult.Failure).error is VrmApiError.InvalidResponse)
+    }
+
+    @Test
+    fun getStats_invalidRangeFailsWithoutNetworkCall() = runBlocking {
+        val result = client().getStats(
+            idSite = 101L,
+            startSeconds = 1700001900L,
+            endSeconds = 1700001900L,
+            type = VrmStatsType.VENUS,
+        )
+
+        assertTrue(result is VrmApiResult.Failure)
+        assertTrue((result as VrmApiResult.Failure).error is VrmApiError.InvalidResponse)
+        assertEquals(0, server.requestCount)
     }
 
     @Test

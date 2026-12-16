@@ -3,6 +3,7 @@
 
 package io.github.tobuff.vlowstate.data.vrm
 
+import io.github.tobuff.vlowstate.domain.model.MeasurementSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -58,6 +59,11 @@ data class VrmInstallation(
     val hasGenerator: Int? = null,
 )
 
+enum class VrmStatsType(val apiValue: String) {
+    VENUS("venus"),
+    LIVE_FEED("live_feed"),
+}
+
 @Serializable
 private data class VrmInstallationsResponse(
     val success: Boolean = false,
@@ -84,8 +90,9 @@ private data class VrmErrorResponse(
  * Isolierter, ausschließlich lesender VRM-API-Client.
  *
  * Implementiert sind ausschließlich dokumentierte, ungefährliche GET-Endpunkte:
- * `GET /users/me` zur Token-Validierung und Benutzerermittlung sowie
- * `GET /users/{idUser}/installations?extended=1` für die Anlagenliste.
+ * `GET /users/me` zur Token-Validierung und Benutzerermittlung,
+ * `GET /users/{idUser}/installations?extended=1` für die Anlagenliste sowie
+ * `GET /installations/{idSite}/stats` (nur `venus`/`live_feed`, `interval=15mins`).
  * Es existieren keine schreibenden HTTP-Methoden.
  */
 class VrmApiClient(
@@ -152,6 +159,35 @@ class VrmApiClient(
                 VrmApiError.InvalidResponse(
                     sanitize(e.message) ?: "Antwort konnte nicht gelesen werden",
                 ),
+            )
+        }
+    }
+
+    suspend fun getStats(
+        idSite: Long,
+        startSeconds: Long,
+        endSeconds: Long,
+        type: VrmStatsType,
+    ): VrmApiResult<MeasurementSnapshot> = withContext(Dispatchers.IO) {
+        if (idSite <= 0L || startSeconds <= 0L || endSeconds <= startSeconds ||
+            endSeconds - startSeconds > MAX_STATS_RANGE_SECONDS
+        ) {
+            return@withContext VrmApiResult.Failure(
+                VrmApiError.InvalidResponse("Ungültiger Zeitraum für die Statistikabfrage"),
+            )
+        }
+        val path = "installations/$idSite/stats" +
+            "?start=$startSeconds&end=$endSeconds" +
+            "&type=${type.apiValue}&interval=15mins"
+        val bodyResult = executeGet(path)
+        val body = when (bodyResult) {
+            is RawResult.Success -> bodyResult.body
+            is RawResult.Failure -> return@withContext VrmApiResult.Failure(bodyResult.error)
+        }
+        when (val translated = VrmStatsTranslator.translate(body)) {
+            is StatsTranslationResult.Success -> VrmApiResult.Success(translated.snapshot)
+            is StatsTranslationResult.Failure -> VrmApiResult.Failure(
+                VrmApiError.InvalidResponse("Stats-Antwort konnte nicht verarbeitet werden"),
             )
         }
     }
@@ -300,6 +336,7 @@ class VrmApiClient(
     companion object {
         private const val MAX_ERROR_MESSAGE_LENGTH = 300
         private const val REDACTED = "[redacted]"
+        private const val MAX_STATS_RANGE_SECONDS = 31L * 24L * 60L * 60L
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(VrmApiConfig.CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)

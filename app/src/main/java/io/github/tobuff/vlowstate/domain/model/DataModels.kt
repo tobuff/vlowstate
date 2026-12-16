@@ -217,6 +217,14 @@ data class MeasurementSnapshot(
     }
 }
 
+/** Ergebnis eines erfolgreichen Messwert-Abrufs für eine Anlage. */
+data class SiteMeasurements(
+    val siteId: Long,
+    val snapshot: MeasurementSnapshot,
+    val fetchedAt: Timestamp,
+    val freshnessMaxAgeMillis: Long,
+)
+
 /** Interne Anlage, unabhängig vom VRM-DTO. */
 data class Installation(
     val id: Long,
