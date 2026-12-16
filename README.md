@@ -20,7 +20,7 @@ Vlowstate ist eine reine Monitoring-App: Sie liest Daten und zeigt sie an. Es we
 
 ## Status
 
-Etappe 0 (Projektgerüst), Etappe 1 (API-Recherche, siehe `docs/api-spezifikation.md` und `docs/f-droid-anforderungen.md`), Etappe 2 (minimales Android-Projekt mit leerer Startansicht), Etappe 3 (CI) und Etappe 4 (isolierter VRM-API-Client mit ausschließlich `GET /users/me` und Unit-Tests) sind umgesetzt. Der Client ist noch nicht an die Oberfläche angebunden; Token-Eingabe und -Speicherung folgen in Etappe 5.
+Etappe 0 (Projektgerüst), Etappe 1 (API-Recherche, siehe `docs/api-spezifikation.md` und `docs/f-droid-anforderungen.md`), Etappe 2 (minimales Android-Projekt), Etappe 3 (CI), Etappe 4 (isolierter VRM-API-Client mit ausschließlich `GET /users/me` und Unit-Tests) und Etappe 5 (Token-Einrichtung, Validierung, AES-GCM-Verschlüsselung über Android Keystore, Ersetzen/Löschen und Backup-Ausschluss) sind umgesetzt. Die Anlagenliste und das Dashboard folgen in den nächsten Etappen.
 
 Die Entwicklung erfolgt in kleinen, einzeln freizugebenden Etappen. Die verbindliche Roadmap liegt im Projektarchiv des Auftraggebers.
 
@@ -37,7 +37,7 @@ Die Entwicklung erfolgt in kleinen, einzeln freizugebenden Etappen. Die verbindl
 
 Vlowstate verändert niemals Einstellungen oder Zustände einer Victron-Anlage. Entwicklung, Tests, App und Widgets verwenden ausschließlich lesende GET-Aufrufe der dokumentierten VRM-API; schreibende HTTP-Methoden und Steuerungsendpunkte sind ausgeschlossen. Der persönliche VRM Access Token wird niemals veröffentlicht und nicht in das Repository, in Logs oder in Test-Fixtures geschrieben. Die verbindlichen Regeln stehen in `docs/api-spezifikation.md`, Abschnitt 0.
 
-In der späteren Token-Etappe enthält die App eine Anleitung, wie der Access Token in der Victron-Weboberfläche erstellt wird.
+Die App enthält eine Anleitung, wie der persönliche Access Token im VRM-Portal erstellt wird (`Preferences → Integrations → Access tokens`). Der Token wird ausschließlich verschlüsselt im privaten App-Speicher abgelegt und ist von Backups sowie Geräteübertragung ausgeschlossen.
 
 ## Unabhängigkeit
 

@@ -2,5 +2,47 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="app_name">Vlowstate</string>
-    <string name="start_message">Grundgerüst der App – noch ohne API-Anbindung.</string>
+
+    <string name="token_setup_title">Access Token einrichten</string>
+    <string name="token_setup_intro">Vlowstate liest mit deinem persönlichen VRM Access Token ausschließlich Daten deiner Anlagen. Dein VRM-Passwort wird niemals abgefragt oder gespeichert.</string>
+    <string name="token_instructions_title">Token im VRM-Portal erstellen</string>
+    <string name="token_instruction_1">1. Öffne das VRM-Portal und melde dich an.</string>
+    <string name="token_open_portal">VRM-Portal öffnen</string>
+    <string name="token_instruction_2">2. Gehe zu: Preferences → Integrations → Access tokens.</string>
+    <string name="token_instruction_3">3. Erstelle einen neuen Access Token und kopiere ihn sofort. Er wird nur einmal angezeigt und kann später nicht erneut im Klartext abgerufen werden.</string>
+    <string name="token_instruction_4">4. Füge den Token unten ein und prüfe ihn.</string>
+    <string name="token_revoke_hint">Bei Verlust oder Kompromittierung kannst du den Token im VRM-Portal widerrufen.</string>
+    <string name="token_independence_hint">Vlowstate ist ein unabhängiges Open-Source-Projekt und keine offizielle Victron-App.</string>
+
+    <string name="token_input_label">VRM Access Token</string>
+    <string name="token_input_masked_hint">Der Token wird maskiert angezeigt.</string>
+    <string name="token_check_and_save">Token prüfen und speichern</string>
+    <string name="token_check_and_replace">Neuen Token prüfen und speichern</string>
+    <string name="token_checking">Wird geprüft …</string>
+    <string name="token_replace_title">Token ersetzen</string>
+    <string name="token_replace_intro">Der bisherige Token wird erst ersetzt, wenn der neue Token erfolgreich geprüft wurde.</string>
+    <string name="token_cancel">Abbrechen</string>
+
+    <string name="token_manage_title">Token eingerichtet</string>
+    <string name="token_manage_text">Dein Access Token ist verschlüsselt auf diesem Gerät gespeichert und bleibt nach einem App-Neustart verfügbar.</string>
+    <string name="token_replace">Token ersetzen</string>
+    <string name="token_delete">Token löschen</string>
+    <string name="token_delete_confirm_title">Token löschen?</string>
+    <string name="token_delete_confirm_text">Der gespeicherte Access Token wird dauerhaft von diesem Gerät entfernt. Du kannst ihn danach erneut einrichten.</string>
+    <string name="token_delete_confirm_action">Löschen</string>
+    <string name="token_loading">Wird geladen …</string>
+    <string name="token_saved">Token erfolgreich geprüft und gespeichert.</string>
+    <string name="token_deleted">Token wurde von diesem Gerät gelöscht.</string>
+
+    <string name="token_error_empty">Bitte einen Access Token eingeben.</string>
+    <string name="token_error_invalid">Der Token ist ungültig oder abgelaufen. Bitte prüfe den Token im VRM-Portal.</string>
+    <string name="token_error_forbidden">Der Token hat nicht die erforderlichen Rechte. Bitte prüfe den Token im VRM-Portal.</string>
+    <string name="token_error_rate_limited">Zu viele Anfragen an den VRM-Server. Bitte warte einen Moment und versuche es erneut.</string>
+    <string name="token_error_server">Der VRM-Server ist derzeit nicht erreichbar. Bitte versuche es später erneut.</string>
+    <string name="token_error_timeout">Zeitüberschreitung bei der Verbindung zum VRM-Server. Bitte versuche es erneut.</string>
+    <string name="token_error_offline">Keine Verbindung zum Internet. Bitte prüfe deine Netzwerkverbindung.</string>
+    <string name="token_error_unexpected">Die Antwort des VRM-Servers konnte nicht verarbeitet werden. Bitte versuche es erneut.</string>
+    <string name="token_error_storage">Der Token konnte nicht sicher gespeichert werden. Bitte versuche es erneut. Es wurde kein Klartext gespeichert.</string>
+    <string name="token_error_delete">Der Token konnte nicht gelöscht werden. Bitte versuche es erneut.</string>
+    <string name="token_error_unreadable">Der gespeicherte Token konnte nicht gelesen werden. Bitte richte den Token neu ein.</string>
 </resources>

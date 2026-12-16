@@ -6,55 +6,25 @@ package io.github.tobuff.vlowstate
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import io.github.tobuff.vlowstate.data.token.KeystoreTokenCipher
+import io.github.tobuff.vlowstate.data.token.SharedPreferencesTokenStorage
+import io.github.tobuff.vlowstate.data.token.TokenRepository
+import io.github.tobuff.vlowstate.data.token.TokenSetupCoordinator
 import io.github.tobuff.vlowstate.ui.theme.VlowstateTheme
+import io.github.tobuff.vlowstate.ui.token.TokenSetupApp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val repository = TokenRepository(
+            cipher = KeystoreTokenCipher(),
+            storage = SharedPreferencesTokenStorage(applicationContext),
+        )
+        val coordinator = TokenSetupCoordinator(repository = repository)
         setContent {
             VlowstateTheme {
-                VlowstateStartScreen()
+                TokenSetupApp(coordinator = coordinator)
             }
-        }
-    }
-}
-
-@Composable
-private fun VlowstateStartScreen() {
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineLarge,
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.start_message),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-            )
         }
     }
 }

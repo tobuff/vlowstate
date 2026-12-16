@@ -1,4 +1,4 @@
-# Vlowstate – Technische Entscheidungen (Etappe 2)
+# Vlowstate – Technische Entscheidungen
 
 **Stand:** 16. Dezember 2026
 
@@ -30,8 +30,8 @@ Alle Versionen sind stabile Releases ohne Preview-/Alpha-Kennzeichnung. Weitere 
 ## Abhängigkeiten und Berechtigungen
 
 - Aktuell nur die für die Startansicht nötigen Compose-/AndroidX-Bibliotheken.
-- **Keine nutzerrelevanten Berechtigungen** in Etappe 2: Das Manifest enthält keinen `<uses-permission>`-Eintrag; insbesondere ist die Internet-Berechtigung noch nicht gesetzt (keine API-Anbindung). Die Bibliothek `androidx.core` (transitiv über activity-compose) ergänzt automatisch die app-interne Signature-Berechtigung `io.github.tobuff.vlowstate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; sie schützt nur dynamische Broadcast-Receiver innerhalb der eigenen App und ist keine zusätzliche System- oder Nutzerberechtigung.
-- `android:allowBackup="false"` als sichere Grundeinstellung; detaillierte Backup-Ausschlussregeln für den Token folgen in Etappe 5.
+- **Berechtigungen:** Seit Etappe 5 enthält das Manifest ausschließlich die normale Berechtigung `android.permission.INTERNET` für die ausschließlich lesenden HTTPS-Aufrufe an die VRM-API. `android:usesCleartextTraffic="false"` erzwingt HTTPS. Die Bibliothek `androidx.core` (transitiv über activity-compose) ergänzt automatisch die app-interne Signature-Berechtigung `io.github.tobuff.vlowstate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; sie schützt nur dynamische Broadcast-Receiver innerhalb der eigenen App und ist keine zusätzliche System- oder Nutzerberechtigung.
+- **Backup-Ausschluss:** `android:allowBackup="false"` sowie `android:fullBackupContent="@xml/backup_rules"` und `android:dataExtractionRules="@xml/data_extraction_rules"`. Die Token-SharedPreferences-Datei `vlowstate_token.xml` ist darin von Cloud-Backup und Geräteübertragung ausgeschlossen.
 - Keine Google-Play-Services-Abhängigkeit, keine Tracking-/Analytics-Bibliotheken.
 
 ## Projektstruktur (Etappe 2)
@@ -68,13 +68,26 @@ Hinweis: In dieser Umgebung sind JDK/SDK/Gradle unter `.tools/` außerhalb des R
 - Unit-Tests mit MockWebServer (GET + Header, 401, 403, 429, 5xx, Timeout, Offline, ungültiges JSON, Redaktion, Basis-URL).
 - Der Client ist noch nicht an die Oberfläche angebunden; Token-Eingabe/-Speicherung folgt in Etappe 5.
 
+## Token-Verwaltung (Etappe 5)
+
+- Paket `io.github.tobuff.vlowstate.data.token` mit `TokenCipher`, `KeystoreTokenCipher`, `TokenPayloadCodec`, `TokenStorage`, `SharedPreferencesTokenStorage`, `TokenRepository` und `TokenSetupCoordinator` sowie UI in `ui/token/TokenSetupScreen.kt`.
+- Einrichtungstext mit Anleitung `VRM → Preferences → Integrations → Access tokens`, Hinweis auf einmalige Anzeige und Widerruf sowie ausdrücklichem Hinweis, dass niemals das VRM-Passwort abgefragt wird; Link auf das VRM-Portal.
+- Token-Eingabefeld ist durchgehend maskiert (`PasswordVisualTransformation`) und wird absichtlich nicht in `rememberSaveable` gehalten; nach erfolgreicher Speicherung wird die Eingabe geleert.
+- Validierung ausschließlich über `GET /users/me`; alle Fehler werden als feste, verständliche Texte angezeigt, ohne Server-Rohtexte oder Token-Werte zu übernehmen.
+- Verschlüsselung mit AES-256-GCM über einen nicht exportierbaren Schlüssel im Android Keystore (Alias `vlowstate_token_key`, zufällige 96-Bit-IV pro Verschlüsselung, GCM-Tag 128 Bit). Keine Verwendung von `EncryptedSharedPreferences`/`EncryptedFile`; kein Klartext-Fallback.
+- Ablage ausschließlich als Base64 aus Version (1 Byte) + IV (12 Byte) + Ciphertext inkl. Tag in privaten SharedPreferences (`vlowstate_token.xml`, Schlüssel `token_ciphertext`).
+- `commit()` in `SharedPreferencesTokenStorage` wird bewusst synchron auf dem IO-Dispatcher verwendet, damit Speichern und Löschen dauerhaft abgeschlossen sind; die Lint-Unterdrückung `ApplySharedPref` ist an dieser Stelle begründet.
+- Token ersetzen: Der neue Token wird erst nach erfolgreicher Prüfung gespeichert und überschreibt dann den alten Ciphertext. Token löschen: Ciphertext wird entfernt und der Keystore-Schlüssel gelöscht; eine Bestätigung ist vorgeschaltet.
+- Bei fehlendem oder ungültigem Keystore-Schlüssel bzw. nicht entschlüsselbarem Ciphertext wird der unlesbare Ciphertext entfernt und der Nutzer zur erneuten Eingabe aufgefordert; es wird niemals Klartext gespeichert.
+- Tests: JVM-Unit-Tests mit Fake-Cipher/Fake-Storage für Ablauf, Ciphertext-only-Ablage, Neustart-Simulation, Ersetzen, Löschen, Keystore-/Entschlüsselungsfehler, API-Fehlerfälle sowie statische Prüfung von Manifest- und Backup-Regeln. Die echte Android-Keystore-Verschlüsselung, der echte App-Speicherinhalt sowie Backup/Restore müssen auf einem Android-Gerät geprüft werden (in der Entwicklungsumgebung kein Emulator/kein KVM verfügbar).
+
 ## CI (Etappe 3)
 
 - GitHub-Actions-Workflow `.github/workflows/ci.yml` läuft bei Push und Pull Request.
 - Schritte: JDK 17 (Temurin), Android-SDK 35 mit Build-Tools 35.0.0, Debug-Build (`:app:assembleDebug`), Unit-Tests (`:app:testDebugUnitTest`), Android Lint (`:app:lintDebug`).
 - Keine Release-Signatur, keine Secrets, keine produktiven Zugangsdaten; Workflow-Berechtigungen auf `contents: read` beschränkt.
 - Schlägt ein Schritt fehl, endet der Job mit Fehlerstatus.
-- Aktuell sind noch keine Unit-Tests vorhanden; der Test-Task läuft mit `NO-SOURCE` durch. Erste Tests folgen in Etappe 4 (API-Client).
+- Unit-Tests sind seit Etappe 4/5 vorhanden: VRM-API-Client, Token-Verwaltung sowie Manifest- und Backup-Regeln.
 
 ## Sicherheitsgrundsatz
 
