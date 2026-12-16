@@ -18,6 +18,7 @@ class MainActivity : ComponentActivity() {
                 VlowstateApp(
                     tokenCoordinator = app.tokenSetupCoordinator,
                     installationCoordinator = app.installationCoordinator,
+                    measurementRepository = app.measurementRepository,
                 )
             }
         }

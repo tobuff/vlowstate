@@ -317,6 +317,32 @@ class InstallationCoordinatorTest {
     }
 
     @Test
+    fun resolveSiteName_usesCachedListAndDoesNotFetchAgain() = runBlocking {
+        server.enqueue(meResponse())
+        server.enqueue(installationsResponse(twoInstallationsBody))
+        val coordinator = coordinator(tokenRepository(), InMemoryInstallationSelectionStorage())
+
+        val loaded = coordinator.loadInstallations()
+        assertTrue(loaded is InstallationsLoadResult.Success)
+        assertEquals("Anlage A", coordinator.resolveSiteName(101L))
+        assertEquals("Anlage B", coordinator.resolveSiteName(202L))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun resolveSiteName_withoutCache_returnsNullOnError() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"success":false,"errors":"unauthorized","error_code":"invalid_token"}"""),
+        )
+        val coordinator = coordinator(tokenRepository(), InMemoryInstallationSelectionStorage())
+
+        assertNull(coordinator.resolveSiteName(101L))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun mainSources_containNoHardcodedSiteId() {
         val sourceRoot = listOf(
             File("src/main/java"),

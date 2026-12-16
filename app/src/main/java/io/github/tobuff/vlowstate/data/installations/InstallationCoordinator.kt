@@ -41,6 +41,9 @@ class InstallationCoordinator(
     private val selectionStorage: InstallationSelectionStorage,
     private val apiClientFactory: (String) -> VrmApiClient = { token -> VrmApiClient(token) },
 ) {
+    @Volatile
+    private var cachedInstallations: List<Installation>? = null
+
     suspend fun loadInstallations(): InstallationsLoadResult = withContext(Dispatchers.IO) {
         val token = when (val loaded = tokenRepository.loadToken()) {
             TokenLoadResult.Absent -> return@withContext InstallationsLoadResult.Failure(
@@ -71,9 +74,11 @@ class InstallationCoordinator(
 
         try {
             when (val result = client.getInstallations(user.id)) {
-                is VrmApiResult.Success -> InstallationsLoadResult.Success(
-                    result.value.map { it.toDomain() },
-                )
+                is VrmApiResult.Success -> {
+                    val installations = result.value.map { it.toDomain() }
+                    cachedInstallations = installations
+                    InstallationsLoadResult.Success(installations)
+                }
                 is VrmApiResult.Failure -> InstallationsLoadResult.Failure(
                     result.error.toLoadError(),
                 )
@@ -93,6 +98,19 @@ class InstallationCoordinator(
                 null
             }
         }
+
+    /**
+     * Liefert den Namen einer Anlage aus dem zuletzt erfolgreich geladenen
+     * Bestand; nur wenn noch nichts geladen wurde, wird die Anlagenliste
+     * einmalig nachgeladen. Fehler ergeben `null` (kein Fallback auf eine ID).
+     */
+    suspend fun resolveSiteName(siteId: Long): String? {
+        if (siteId <= 0L) return null
+        val cached = cachedInstallations?.firstOrNull { it.id == siteId }
+        if (cached != null) return cached.name.takeIf { it.isNotBlank() }
+        val loaded = loadInstallations() as? InstallationsLoadResult.Success ?: return null
+        return loaded.installations.firstOrNull { it.id == siteId }?.name?.takeIf { it.isNotBlank() }
+    }
 
     fun selectedSiteId(): Long? = try {
         selectionStorage.readSelectedSiteId()?.takeIf { it > 0L }

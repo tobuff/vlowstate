@@ -52,6 +52,7 @@ private sealed interface InstallationUiState {
 @Composable
 fun InstallationApp(
     coordinator: InstallationCoordinator,
+    onContinue: () -> Unit,
     onManageToken: () -> Unit,
 ) {
     var state by remember { mutableStateOf<InstallationUiState>(InstallationUiState.Loading) }
@@ -147,6 +148,7 @@ fun InstallationApp(
                     selectedSiteId = current.selectedSiteId,
                     busy = busy,
                     onSelect = { select(it) },
+                    onContinue = onContinue,
                     onRefresh = { reload() },
                     onManageToken = onManageToken,
                 )
@@ -213,6 +215,7 @@ private fun LoadedContent(
     selectedSiteId: Long?,
     busy: Boolean,
     onSelect: (Long) -> Unit,
+    onContinue: () -> Unit,
     onRefresh: () -> Unit,
     onManageToken: () -> Unit,
 ) {
@@ -279,6 +282,13 @@ private fun LoadedContent(
         }
     }
 
+    Button(
+        onClick = onContinue,
+        enabled = !busy && selectedSiteId != null,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(stringResource(R.string.installation_continue))
+    }
     OutlinedButton(
         onClick = onRefresh,
         enabled = !busy,

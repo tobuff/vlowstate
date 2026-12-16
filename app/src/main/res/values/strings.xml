@@ -48,11 +48,12 @@
     <string name="token_error_unreadable">Der gespeicherte Token konnte nicht gelesen werden. Bitte richte den Token neu ein.</string>
 
     <string name="installation_title">Anlagen</string>
-    <string name="installation_intro">Wähle eine Anlage aus. Die Auswahl wird als Standardanlage gespeichert und bleibt nach einem Neustart erhalten.</string>
+    <string name="installation_intro">Wähle eine Anlage aus. Die Auswahl wird als Standardanlage gespeichert und bleibt nach einem Neustart erhalten. Tippe danach auf „Weiter zum Dashboard“.</string>
     <string name="installation_loading">Anlagen werden geladen …</string>
     <string name="installation_empty">Keine Anlagen gefunden.</string>
     <string name="installation_empty_hint">Mit diesem Token sind derzeit keine Anlagen zugänglich. Prüfe die Freigaben deines VRM-Kontos oder verwalte den Token.</string>
     <string name="installation_standard_badge">Standardanlage</string>
+    <string name="installation_continue">Weiter zum Dashboard</string>
     <string name="installation_no_selection">Noch keine Standardanlage festgelegt. Tippe auf eine Anlage, um sie auszuwählen.</string>
     <string name="installation_refresh">Anlagen aktualisieren</string>
     <string name="installation_retry">Erneut versuchen</string>
@@ -61,4 +62,30 @@
     <string name="installation_switch_error">Die Standardanlage konnte nicht gespeichert werden. Bitte versuche es erneut.</string>
     <string name="installation_error_forbidden">Der Token hat keinen Zugriff auf die Anlagenliste. Bitte prüfe die Rechte des Tokens im VRM-Portal.</string>
     <string name="installation_error_token_missing">Es ist kein Access Token gespeichert. Bitte richte den Token ein.</string>
+    <string name="dashboard_title">Dashboard</string>
+    <string name="dashboard_site_unknown">Ausgewählte Anlage</string>
+    <string name="dashboard_loading">Messwerte werden geladen …</string>
+    <string name="dashboard_no_data">Noch keine Messwerte geladen.</string>
+    <string name="dashboard_never_updated">Zuletzt aktualisiert: noch nie</string>
+    <string name="dashboard_last_updated">Zuletzt aktualisiert: %1$s</string>
+    <string name="dashboard_refresh">Jetzt aktualisieren</string>
+    <string name="dashboard_refreshing">Wird aktualisiert …</string>
+    <string name="dashboard_change_installation">Anlagen wechseln</string>
+    <string name="dashboard_error_with_previous">Angezeigt werden die zuletzt erfolgreich geladenen Werte.</string>
+    <string name="dashboard_error_no_site">Es ist keine Anlage ausgewählt. Bitte wähle eine Anlage aus.</string>
+
+    <string name="dashboard_label_soc">Batterie-Ladezustand</string>
+    <string name="dashboard_label_pv">PV-Leistung</string>
+    <string name="dashboard_label_consumption">Verbrauch</string>
+    <string name="dashboard_label_grid_import">Netzbezug (15 min)</string>
+    <string name="dashboard_label_grid_export">Netzeinspeisung (15 min)</string>
+    <string name="dashboard_label_grid_net">Netzleistung</string>
+    <string name="dashboard_grid_net_hint">Positiv = Bezug, negativ = Einspeisung</string>
+    <string name="dashboard_value_time">Wert vom %1$s</string>
+    <string name="dashboard_average_hint">Alle Werte sind 15-Minuten-Mittelwerte aus den VRM-Statistiken.</string>
+
+    <string name="dashboard_value_unavailable">Nicht verfügbar</string>
+    <string name="dashboard_status_current">Aktuell</string>
+    <string name="dashboard_status_stale">Veraltet</string>
+    <string name="dashboard_status_unavailable">Nicht verfügbar</string>
 </resources>

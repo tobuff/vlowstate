@@ -15,8 +15,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
+import io.github.tobuff.vlowstate.data.measurements.MeasurementRepository
 import io.github.tobuff.vlowstate.data.token.TokenPresence
 import io.github.tobuff.vlowstate.data.token.TokenSetupCoordinator
+import io.github.tobuff.vlowstate.ui.dashboard.DashboardApp
 import io.github.tobuff.vlowstate.ui.installations.InstallationApp
 import io.github.tobuff.vlowstate.ui.token.TokenSetupApp
 
@@ -24,6 +26,7 @@ private enum class RootScreen {
     LOADING,
     TOKEN_SETUP,
     INSTALLATIONS,
+    DASHBOARD,
     TOKEN_MANAGE,
 }
 
@@ -31,12 +34,19 @@ private enum class RootScreen {
 fun VlowstateApp(
     tokenCoordinator: TokenSetupCoordinator,
     installationCoordinator: InstallationCoordinator,
+    measurementRepository: MeasurementRepository,
 ) {
     var screen by remember { mutableStateOf(RootScreen.LOADING) }
 
     LaunchedEffect(Unit) {
         screen = when (tokenCoordinator.checkPresence()) {
-            TokenPresence.PRESENT -> RootScreen.INSTALLATIONS
+            TokenPresence.PRESENT -> {
+                if (installationCoordinator.selectedSiteId() != null) {
+                    RootScreen.DASHBOARD
+                } else {
+                    RootScreen.INSTALLATIONS
+                }
+            }
             TokenPresence.ABSENT, TokenPresence.UNREADABLE -> RootScreen.TOKEN_SETUP
         }
     }
@@ -55,7 +65,13 @@ fun VlowstateApp(
         )
         RootScreen.INSTALLATIONS -> InstallationApp(
             coordinator = installationCoordinator,
+            onContinue = { screen = RootScreen.DASHBOARD },
             onManageToken = { screen = RootScreen.TOKEN_MANAGE },
+        )
+        RootScreen.DASHBOARD -> DashboardApp(
+            repository = measurementRepository,
+            installationCoordinator = installationCoordinator,
+            onChangeInstallation = { screen = RootScreen.INSTALLATIONS },
         )
         RootScreen.TOKEN_MANAGE -> TokenSetupApp(
             coordinator = tokenCoordinator,
