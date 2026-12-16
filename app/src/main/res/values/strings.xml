@@ -82,7 +82,7 @@
     <string name="dashboard_label_grid_net">Netzleistung</string>
     <string name="dashboard_grid_net_hint">Positiv = Bezug, negativ = Einspeisung</string>
     <string name="dashboard_value_time">Wert vom %1$s</string>
-    <string name="dashboard_average_hint">Alle Werte sind 15-Minuten-Mittelwerte aus den VRM-Statistiken.</string>
+    <string name="dashboard_live_hint">Live-Werte (Momentanwerte) aus den aktuellen Anlagendaten. 15-Minuten-Mittelwerte sind den Widgets vorbehalten.</string>
 
     <string name="dashboard_value_unavailable">Nicht verfügbar</string>
     <string name="dashboard_status_current">Aktuell</string>

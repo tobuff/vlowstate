@@ -102,7 +102,7 @@ class MeasurementCacheTest {
         val encoded = MeasurementCacheCodec.encode(sampleData())
         assertNull(MeasurementCacheCodec.decode(202L, encoded))
 
-        val wrongVersion = encoded.replace("\"version\":1", "\"version\":99")
+        val wrongVersion = encoded.replace("\"version\":2", "\"version\":99")
         assertNull(MeasurementCacheCodec.decode(101L, wrongVersion))
     }
 
@@ -111,13 +111,13 @@ class MeasurementCacheTest {
         assertNull(
             MeasurementCacheCodec.decode(
                 101L,
-                """{"version":1,"siteId":101,"freshnessMaxAgeMillis":2700000,"series":[]}""",
+                """{"version":2,"siteId":101,"freshnessMaxAgeMillis":2700000,"series":[]}""",
             ),
         )
         assertNull(
             MeasurementCacheCodec.decode(
                 101L,
-                """{"version":1,"siteId":101,"fetchedAtEpochMillis":1700001900000,"freshnessMaxAgeMillis":2700000}""",
+                """{"version":2,"siteId":101,"fetchedAtEpochMillis":1700001900000,"freshnessMaxAgeMillis":2700000}""",
             ),
         )
     }
@@ -126,7 +126,7 @@ class MeasurementCacheTest {
     fun decode_missingSeriesKeepsAvailableValuesAndOthersUnavailable() {
         val raw = """
             {
-              "version": 1,
+              "version": 2,
               "siteId": 101,
               "fetchedAtEpochMillis": 1700001900000,
               "freshnessMaxAgeMillis": 2700000,
@@ -158,7 +158,7 @@ class MeasurementCacheTest {
     fun decode_invalidSeriesEntries_returnsNullInsteadOfInvalidValues() {
         val base = """
             {
-              "version": 1,
+              "version": 2,
               "siteId": 101,
               "fetchedAtEpochMillis": 1700001900000,
               "freshnessMaxAgeMillis": 2700000,

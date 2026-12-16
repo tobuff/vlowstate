@@ -11,6 +11,7 @@ import io.github.tobuff.vlowstate.data.token.TokenRepository
 import io.github.tobuff.vlowstate.data.vrm.VrmApiClient
 import io.github.tobuff.vlowstate.domain.model.DataPoint
 import io.github.tobuff.vlowstate.domain.model.DataStatus
+import io.github.tobuff.vlowstate.domain.model.MeasurementKind
 import io.github.tobuff.vlowstate.domain.model.MeasurementUnit
 import io.github.tobuff.vlowstate.domain.model.Timestamp
 import kotlinx.coroutines.CoroutineStart
@@ -101,14 +102,24 @@ class MeasurementRepositoryTest {
         freshnessMaxAgeMillis = freshnessMaxAgeMillis,
     )
 
-    private fun okStats(name: String): MockResponse = MockResponse()
+    private fun meResponse(userId: Long = 123456L): MockResponse = MockResponse()
         .setResponseCode(200)
-        .setBody(fixture(name))
+        .setBody("""{"success":true,"user":{"id":$userId,"accessLevel":1}}""")
+
+    private fun installationsResponse(
+        body: String = fixture("installations_extended_live.json"),
+    ): MockResponse = MockResponse()
+        .setResponseCode(200)
+        .setBody(body)
+
+    private fun enqueueInitialLiveFetch(body: String = fixture("installations_extended_live.json")) {
+        server.enqueue(meResponse())
+        server.enqueue(installationsResponse(body))
+    }
 
     @Test
-    fun refreshSelected_fetchesVenusThenLiveFeedAndMergesMeasurements() = runBlocking {
-        server.enqueue(okStats("stats_venus_15min.json"))
-        server.enqueue(okStats("stats_live_feed_15min.json"))
+    fun refreshSelected_fetchesLiveValuesFromExtendedAndUsesCurrentKind() = runBlocking {
+        enqueueInitialLiveFetch()
         val storage = InMemoryInstallationSelectionStorage(value = 101L)
         val repository = repository(selectionStorage = storage)
 
@@ -122,9 +133,22 @@ class MeasurementRepositoryTest {
         assertFalse(result.toString().contains(token))
 
         val snapshot = data.snapshot
-        assertEquals(55.4, snapshot.measurement(DataPoint.BATTERY_SOC).value!!, 0.0001)
-        assertEquals(1380.0, snapshot.measurement(DataPoint.PV_POWER).value!!, 0.0001)
-        assertEquals(810.0, snapshot.measurement(DataPoint.CONSUMPTION).value!!, 0.0001)
+        val soc = snapshot.measurement(DataPoint.BATTERY_SOC)
+        assertEquals(55.4, soc.value!!, 0.0001)
+        assertEquals(MeasurementUnit.PERCENT, soc.unit)
+        assertEquals(DataStatus.CURRENT, soc.status)
+        assertEquals(MeasurementKind.CURRENT, soc.kind)
+        assertEquals(Timestamp.fromSeconds(1700001000L), soc.timestamp)
+        assertNull(soc.windowSeconds)
+
+        val pv = snapshot.measurement(DataPoint.PV_POWER)
+        assertEquals(1380.0, pv.value!!, 0.0001)
+        assertEquals("solar_yield", pv.sourceCode)
+        assertEquals(MeasurementKind.CURRENT, pv.kind)
+
+        val consumption = snapshot.measurement(DataPoint.CONSUMPTION)
+        assertEquals(810.0, consumption.value!!, 0.0001)
+        assertEquals("consumption", consumption.sourceCode)
 
         val net = snapshot.measurement(DataPoint.GRID_NET_POWER)
         assertEquals(-20.1, net.value!!, 0.0001)
@@ -132,32 +156,22 @@ class MeasurementRepositoryTest {
         assertEquals(MeasurementUnit.WATT, net.unit)
 
         val gridImport = snapshot.measurement(DataPoint.GRID_IMPORT_ENERGY)
-        assertEquals("grid_history_from", gridImport.sourceCode)
-        assertEquals(MeasurementUnit.KILOWATT_HOUR, gridImport.unit)
-        assertEquals(0.0, gridImport.value!!, 0.0001)
-        assertEquals(DataStatus.CURRENT, gridImport.status)
-
+        assertEquals(DataStatus.UNAVAILABLE, gridImport.status)
+        assertNull(gridImport.value)
         val gridExport = snapshot.measurement(DataPoint.GRID_EXPORT_ENERGY)
         assertEquals(DataStatus.UNAVAILABLE, gridExport.status)
         assertNull(gridExport.value)
+        assertTrue("custom_mystery" in snapshot.unknownCodes)
 
-        assertEquals(DataStatus.CURRENT, snapshot.measurement(DataPoint.BATTERY_SOC).status)
+        val meRequest = server.takeRequest()
+        assertEquals("GET", meRequest.method)
+        assertEquals("/users/me", meRequest.path)
+        assertEquals("Token $token", meRequest.getHeader("x-authorization"))
 
-        val venusRequest = server.takeRequest()
-        assertEquals("GET", venusRequest.method)
-        assertEquals(
-            "/installations/101/stats?start=1699915500&end=1700001900&type=venus&interval=15mins",
-            venusRequest.path,
-        )
-        assertEquals("Token $token", venusRequest.getHeader("x-authorization"))
-
-        val liveFeedRequest = server.takeRequest()
-        assertEquals("GET", liveFeedRequest.method)
-        assertEquals(
-            "/installations/101/stats?start=1699915500&end=1700001900&type=live_feed&interval=15mins",
-            liveFeedRequest.path,
-        )
-        assertEquals("Token $token", liveFeedRequest.getHeader("x-authorization"))
+        val installationsRequest = server.takeRequest()
+        assertEquals("GET", installationsRequest.method)
+        assertEquals("/users/123456/installations?extended=1", installationsRequest.path)
+        assertEquals("Token $token", installationsRequest.getHeader("x-authorization"))
         assertEquals(2, server.requestCount)
 
         val state = repository.state.value
@@ -234,8 +248,8 @@ class MeasurementRepositoryTest {
     }
 
     @Test
-    fun refresh_forbiddenOnLiveFeed_returnsForbidden() = runBlocking {
-        server.enqueue(okStats("stats_venus_15min.json"))
+    fun refresh_forbiddenOnInstallations_returnsForbidden() = runBlocking {
+        server.enqueue(meResponse())
         server.enqueue(
             MockResponse()
                 .setResponseCode(403)
@@ -253,8 +267,7 @@ class MeasurementRepositoryTest {
 
     @Test
     fun refresh_networkInterruption_returnsOfflineAndPreservesPreviousData() = runBlocking {
-        server.enqueue(okStats("stats_venus_15min.json"))
-        server.enqueue(okStats("stats_live_feed_15min.json"))
+        enqueueInitialLiveFetch()
         val repository = repository()
 
         val first = repository.refresh(101L)
@@ -308,11 +321,10 @@ class MeasurementRepositoryTest {
     }
 
     @Test
-    fun refresh_manualRepeat_startsNewFetch() = runBlocking {
-        repeat(2) {
-            server.enqueue(okStats("stats_venus_15min.json"))
-            server.enqueue(okStats("stats_live_feed_15min.json"))
-        }
+    fun refresh_manualRepeat_reusesUserIdButStartsNewLiveFetch() = runBlocking {
+        server.enqueue(meResponse())
+        server.enqueue(installationsResponse())
+        server.enqueue(installationsResponse())
         val repository = repository()
 
         val first = repository.refresh(101L)
@@ -320,17 +332,35 @@ class MeasurementRepositoryTest {
 
         assertTrue(first is MeasurementLoadResult.Success)
         assertTrue(second is MeasurementLoadResult.Success)
-        assertEquals(4, server.requestCount)
-        repeat(2) {
-            assertEquals(
-                "/installations/101/stats?start=1699915500&end=1700001900&type=venus&interval=15mins",
-                server.takeRequest().path,
-            )
-            assertEquals(
-                "/installations/101/stats?start=1699915500&end=1700001900&type=live_feed&interval=15mins",
-                server.takeRequest().path,
-            )
-        }
+        assertEquals(3, server.requestCount)
+        assertEquals("/users/me", server.takeRequest().path)
+        assertEquals("/users/123456/installations?extended=1", server.takeRequest().path)
+        assertEquals("/users/123456/installations?extended=1", server.takeRequest().path)
+    }
+
+    @Test
+    fun refresh_tokenChangedWhileUserIdCachedFallsBackToCurrentUser() = runBlocking {
+        server.enqueue(meResponse(123456L))
+        server.enqueue(installationsResponse())
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .setBody("""{"success":false,"errors":"forbidden","error_code":"forbidden"}"""),
+        )
+        server.enqueue(meResponse(999L))
+        server.enqueue(installationsResponse())
+        val repository = repository()
+
+        assertTrue(repository.refresh(101L) is MeasurementLoadResult.Success)
+        val second = repository.refresh(101L)
+
+        assertTrue(second is MeasurementLoadResult.Success)
+        assertEquals(5, server.requestCount)
+        assertEquals("/users/me", server.takeRequest().path)
+        assertEquals("/users/123456/installations?extended=1", server.takeRequest().path)
+        assertEquals("/users/123456/installations?extended=1", server.takeRequest().path)
+        assertEquals("/users/me", server.takeRequest().path)
+        assertEquals("/users/999/installations?extended=1", server.takeRequest().path)
     }
 
     @Test
@@ -339,9 +369,11 @@ class MeasurementRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 release.await(2, TimeUnit.SECONDS)
-                return MockResponse()
-                    .setResponseCode(200)
-                    .setBody(fixture("stats_venus_15min.json"))
+                return if (request.path == "/users/me") {
+                    meResponse()
+                } else {
+                    installationsResponse()
+                }
             }
         }
         val repository = repository(
@@ -367,12 +399,11 @@ class MeasurementRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 release.await(2, TimeUnit.SECONDS)
-                val body = if (request.path.orEmpty().contains("type=venus")) {
-                    fixture("stats_venus_15min.json")
+                return if (request.path == "/users/me") {
+                    meResponse()
                 } else {
-                    fixture("stats_live_feed_15min.json")
+                    installationsResponse()
                 }
-                return MockResponse().setResponseCode(200).setBody(body)
             }
         }
         val repository = repository()
@@ -396,41 +427,49 @@ class MeasurementRepositoryTest {
     }
 
     @Test
-    fun refresh_usesOnlyCompleteBucketsBeforeWindowEnd() = runBlocking {
-        server.enqueue(okStats("stats_venus_15min.json"))
-        server.enqueue(
-            MockResponse().setResponseCode(200).setBody(
-                """{"success":true,"records":{"bs":[[1700001000000,55.2]],"grid_history_from":[[1700001000000,0.01],[1700001900000,0.99]]}}""",
-            ),
-        )
+    fun refresh_liveZeroIsValidAndMissingValuesStayUnavailable() = runBlocking {
+        val body = """
+            {
+              "success": true,
+              "records": [{
+                "idSite": 101,
+                "name": "Testanlage",
+                "last_timestamp": 1700001000,
+                "extended": [
+                  {"code": "bs", "rawValue": 0, "timestamp": 1700001000},
+                  {"code": "solar_yield", "rawValue": false},
+                  {"code": "consumption", "rawValue": null, "timestamp": 1700001000},
+                  {"code": "from_to_grid", "rawValue": "", "timestamp": 1700001000}
+                ]
+              }]
+            }
+        """.trimIndent()
+        enqueueInitialLiveFetch(body)
         val repository = repository()
 
-        val first = repository.refresh(101L)
-        assertTrue(first is MeasurementLoadResult.Success)
-        val gridImport = (first as MeasurementLoadResult.Success).data.snapshot
-            .measurement(DataPoint.GRID_IMPORT_ENERGY)
-        assertEquals(0.01, gridImport.value!!, 0.0001)
-        assertEquals(Timestamp.fromMillis(1700001000000L), gridImport.timestamp)
+        val result = repository.refresh(101L)
 
-        server.enqueue(okStats("stats_venus_15min.json"))
-        server.enqueue(
-            MockResponse().setResponseCode(200).setBody(
-                """{"success":true,"records":{"grid_history_from":[[1700001900000,0.99]]}}""",
-            ),
-        )
+        assertTrue(result is MeasurementLoadResult.Success)
+        val snapshot = (result as MeasurementLoadResult.Success).data.snapshot
+        val soc = snapshot.measurement(DataPoint.BATTERY_SOC)
+        assertEquals(0.0, soc.value!!, 0.0001)
+        assertEquals(DataStatus.CURRENT, soc.status)
+        assertEquals(MeasurementUnit.PERCENT, soc.unit)
 
-        val second = repository.refresh(101L)
-        assertTrue(second is MeasurementLoadResult.Success)
-        val runningOnly = (second as MeasurementLoadResult.Success).data.snapshot
-            .measurement(DataPoint.GRID_IMPORT_ENERGY)
-        assertEquals(DataStatus.UNAVAILABLE, runningOnly.status)
-        assertNull(runningOnly.value)
+        for (point in listOf(
+            DataPoint.PV_POWER,
+            DataPoint.CONSUMPTION,
+            DataPoint.GRID_NET_POWER,
+        )) {
+            val measurement = snapshot.measurement(point)
+            assertEquals("Status für $point", DataStatus.UNAVAILABLE, measurement.status)
+            assertNull("Wert für $point", measurement.value)
+        }
     }
 
     @Test
-    fun refresh_appliesFreshnessWindowToMergedData() = runBlocking {
-        server.enqueue(okStats("stats_venus_15min.json"))
-        server.enqueue(okStats("stats_live_feed_15min.json"))
+    fun refresh_appliesFreshnessWindowToLiveData() = runBlocking {
+        enqueueInitialLiveFetch()
         val repository = repository(freshnessMaxAgeMillis = 5L * 60L * 1000L)
 
         val result = repository.refresh(101L)
@@ -442,9 +481,9 @@ class MeasurementRepositoryTest {
         assertEquals(55.4, soc.value!!, 0.0001)
         assertEquals(Timestamp.fromMillis(1700001000000L), soc.timestamp)
 
-        val gridImport = snapshot.measurement(DataPoint.GRID_IMPORT_ENERGY)
-        assertEquals(DataStatus.STALE, gridImport.status)
-        assertEquals(0.0, gridImport.value!!, 0.0001)
+        val pv = snapshot.measurement(DataPoint.PV_POWER)
+        assertEquals(DataStatus.STALE, pv.status)
+        assertEquals(1380.0, pv.value!!, 0.0001)
 
         val gridExport = snapshot.measurement(DataPoint.GRID_EXPORT_ENERGY)
         assertEquals(DataStatus.UNAVAILABLE, gridExport.status)
@@ -453,8 +492,7 @@ class MeasurementRepositoryTest {
 
     @Test
     fun refresh_successStoresCacheWithoutCredentials() = runBlocking {
-        server.enqueue(okStats("stats_venus_15min.json"))
-        server.enqueue(okStats("stats_live_feed_15min.json"))
+        enqueueInitialLiveFetch()
         val cache = InMemoryMeasurementCacheStorage()
         val repository = repository(
             selectionStorage = InMemoryInstallationSelectionStorage(value = 101L),
@@ -470,19 +508,18 @@ class MeasurementRepositoryTest {
         assertFalse(raw.lowercase().contains("authorization"))
         val decoded = MeasurementCacheCodec.decode(101L, raw)
         assertNotNull(decoded)
-        assertEquals(55.4, decoded!!.snapshot.measurement(DataPoint.BATTERY_SOC).value!!, 0.0001)
-        assertEquals(
-            Timestamp.fromMillis(1700001000000L),
-            decoded.snapshot.measurement(DataPoint.BATTERY_SOC).timestamp,
-        )
+        val soc = decoded!!.snapshot.measurement(DataPoint.BATTERY_SOC)
+        assertEquals(55.4, soc.value!!, 0.0001)
+        assertEquals(DataStatus.CURRENT, soc.status)
+        assertEquals(MeasurementKind.CURRENT, soc.kind)
+        assertEquals(Timestamp.fromMillis(1700001000000L), soc.timestamp)
     }
 
     @Test
     fun offlineRestart_showsCachedValuesAsStaleWithOriginalTimestamp() = runBlocking {
         val cache = InMemoryMeasurementCacheStorage()
         val selection = InMemoryInstallationSelectionStorage(value = 101L)
-        server.enqueue(okStats("stats_venus_15min.json"))
-        server.enqueue(okStats("stats_live_feed_15min.json"))
+        enqueueInitialLiveFetch()
         val baseUrl = server.url("/").toString()
         val online = repository(
             selectionStorage = selection,
@@ -517,9 +554,6 @@ class MeasurementRepositoryTest {
         assertEquals(DataStatus.STALE, soc.status)
         assertEquals(55.4, soc.value!!, 0.0001)
         assertEquals(Timestamp.fromMillis(1700001000000L), soc.timestamp)
-        val gridImport = cached.snapshot.measurement(DataPoint.GRID_IMPORT_ENERGY)
-        assertEquals(DataStatus.STALE, gridImport.status)
-        assertEquals(0.0, gridImport.value!!, 0.0001)
         val gridExport = cached.snapshot.measurement(DataPoint.GRID_EXPORT_ENERGY)
         assertEquals(DataStatus.UNAVAILABLE, gridExport.status)
         assertNull(gridExport.value)
@@ -572,8 +606,7 @@ class MeasurementRepositoryTest {
             },
             clock = { now },
         )
-        server.enqueue(okStats("stats_venus_15min.json"))
-        server.enqueue(okStats("stats_live_feed_15min.json"))
+        enqueueInitialLiveFetch()
         assertTrue(repository.refreshSelected() is MeasurementLoadResult.Success)
 
         baseUrl = deadUrl
@@ -588,9 +621,23 @@ class MeasurementRepositoryTest {
 
         baseUrl = onlineBaseUrl
         now = fixedNow + 15L * 60L * 1000L
-        val updatedVenus = """{"success":true,"records":{"bs":[[1700001900000,66.6,65,67]],"consumption":[[1700001900000,700.0]],"solar_yield":[[1700001900000,900.0]],"from_to_grid":[[1700001900000,12.0]]}}"""
-        server.enqueue(MockResponse().setResponseCode(200).setBody(updatedVenus))
-        server.enqueue(okStats("stats_live_feed_15min.json"))
+        val updatedInstallations = """
+            {
+              "success": true,
+              "records": [{
+                "idSite": 101,
+                "name": "Testanlage",
+                "last_timestamp": 1700001900,
+                "extended": [
+                  {"code": "bs", "rawValue": "66.6", "timestamp": 1700001900},
+                  {"code": "consumption", "rawValue": 700.0, "timestamp": 1700001900},
+                  {"code": "solar_yield", "rawValue": 900.0, "timestamp": 1700001900},
+                  {"code": "from_to_grid", "rawValue": 12.0, "timestamp": 1700001900}
+                ]
+              }]
+            }
+        """.trimIndent()
+        server.enqueue(installationsResponse(updatedInstallations))
         val reconnected = repository.refresh(101L)
 
         assertTrue(reconnected is MeasurementLoadResult.Success)
@@ -610,8 +657,7 @@ class MeasurementRepositoryTest {
 
     @Test
     fun refresh_cacheWriteFailureStillReturnsSuccess() = runBlocking {
-        server.enqueue(okStats("stats_venus_15min.json"))
-        server.enqueue(okStats("stats_live_feed_15min.json"))
+        enqueueInitialLiveFetch()
         val cache = InMemoryMeasurementCacheStorage(writeSucceeds = false)
         val repository = repository(
             selectionStorage = InMemoryInstallationSelectionStorage(value = 101L),

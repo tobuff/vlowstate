@@ -9,12 +9,8 @@ import io.github.tobuff.vlowstate.data.token.TokenRepository
 import io.github.tobuff.vlowstate.data.vrm.VrmApiClient
 import io.github.tobuff.vlowstate.data.vrm.VrmApiError
 import io.github.tobuff.vlowstate.data.vrm.VrmApiResult
-import io.github.tobuff.vlowstate.data.vrm.VrmStatsType
-import io.github.tobuff.vlowstate.domain.model.DataPoint
-import io.github.tobuff.vlowstate.domain.model.DataStatus
-import io.github.tobuff.vlowstate.domain.model.MeasurementKind
-import io.github.tobuff.vlowstate.domain.model.MeasurementSeries
-import io.github.tobuff.vlowstate.domain.model.MeasurementSnapshot
+import io.github.tobuff.vlowstate.data.vrm.VrmInstallation
+import io.github.tobuff.vlowstate.data.vrm.VrmLiveMeasurementsTranslator
 import io.github.tobuff.vlowstate.domain.model.SiteMeasurements
 import io.github.tobuff.vlowstate.domain.model.Timestamp
 import kotlinx.coroutines.CancellationException
@@ -62,11 +58,15 @@ data class MeasurementRepositoryState(
 /**
  * Gemeinsame Datenquelle für aktuelle Messwerte einer ausgewählten Anlage.
  *
- * Es werden ausschließlich lesende GET-Aufrufe an
- * `GET /installations/{idSite}/stats` (Typ `venus` und `live_feed`,
- * `interval=15mins`, 24-Stunden-Fenster auf 15-Minuten-Grenzen ausgerichtet)
- * ausgeführt. Pro Anlage läuft höchstens ein Abruf gleichzeitig; parallele
- * Aufrufer warten auf dasselbe Ergebnis, statt doppelte Requests zu erzeugen.
+ * Für die App werden ausschließlich lesende GET-Aufrufe an
+ * `GET /users/me` (nur beim ersten Abruf bzw. nach Tokenwechsel) und
+ * `GET /users/{idUser}/installations?extended=1` ausgeführt. Aus den
+ * `extended[]`-Einträgen mit Sekunden-Zeitstempeln werden Momentanwerte
+ * (Live-Daten) übersetzt; 15-Minuten-Mittelwerte aus `/stats` bleiben den
+ * Widgets vorbehalten.
+ *
+ * Pro Anlage läuft höchstens ein Abruf gleichzeitig; parallele Aufrufer
+ * warten auf dasselbe Ergebnis, statt doppelte Requests zu erzeugen.
  */
 class MeasurementRepository(
     private val tokenRepository: TokenRepository,
@@ -75,18 +75,19 @@ class MeasurementRepository(
     private val apiClientFactory: (String) -> VrmApiClient = { token -> VrmApiClient(token) },
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val freshnessMaxAgeMillis: Long = DEFAULT_FRESHNESS_MAX_AGE_MILLIS,
-    private val windowSeconds: Long = DEFAULT_WINDOW_SECONDS,
 ) {
     private val mutex = Mutex()
     private var inFlightSiteId: Long? = null
     private var inFlight: CompletableDeferred<MeasurementLoadResult>? = null
+
+    @Volatile
+    private var cachedUserId: Long? = null
 
     private val _state = MutableStateFlow(MeasurementRepositoryState())
     val state: StateFlow<MeasurementRepositoryState> = _state.asStateFlow()
 
     init {
         require(freshnessMaxAgeMillis >= 0L)
-        require(windowSeconds in 1L..MAX_STATS_RANGE_SECONDS)
     }
 
     /** Manuelle Aktualisierung der lokal gespeicherten Standardanlage. */
@@ -223,12 +224,18 @@ class MeasurementRepository(
     private suspend fun performRefresh(siteId: Long): MeasurementLoadResult =
         withContext(Dispatchers.IO) {
             val token = when (val loaded = tokenRepository.loadToken()) {
-                TokenLoadResult.Absent -> return@withContext MeasurementLoadResult.Failure(
-                    MeasurementLoadError.TOKEN_MISSING,
-                )
-                TokenLoadResult.Unreadable -> return@withContext MeasurementLoadResult.Failure(
-                    MeasurementLoadError.TOKEN_UNREADABLE,
-                )
+                TokenLoadResult.Absent -> {
+                    cachedUserId = null
+                    return@withContext MeasurementLoadResult.Failure(
+                        MeasurementLoadError.TOKEN_MISSING,
+                    )
+                }
+                TokenLoadResult.Unreadable -> {
+                    cachedUserId = null
+                    return@withContext MeasurementLoadResult.Failure(
+                        MeasurementLoadError.TOKEN_UNREADABLE,
+                    )
+                }
                 is TokenLoadResult.Available -> loaded.token
             }
 
@@ -240,118 +247,78 @@ class MeasurementRepository(
                 )
             }
 
+            val installation = when (val loaded = loadInstallation(client, siteId)) {
+                is LiveInstallationResult.Success -> loaded.installation
+                is LiveInstallationResult.Failure -> return@withContext MeasurementLoadResult.Failure(
+                    loaded.error,
+                )
+            }
+
             val nowMillis = clock()
-            val endSeconds = (nowMillis / 1000L / BUCKET_SECONDS) * BUCKET_SECONDS
-            val startSeconds = endSeconds - windowSeconds
-            if (startSeconds <= 0L) {
-                return@withContext MeasurementLoadResult.Failure(
-                    MeasurementLoadError.INVALID_RESPONSE,
-                )
-            }
-
-            val venusSnapshot = try {
-                when (val result = client.getStats(siteId, startSeconds, endSeconds, VrmStatsType.VENUS)) {
-                    is VrmApiResult.Success -> result.value
-                    is VrmApiResult.Failure -> return@withContext MeasurementLoadResult.Failure(
-                        result.error.toLoadError(),
-                    )
-                }
-            } catch (e: Exception) {
-                return@withContext MeasurementLoadResult.Failure(
-                    MeasurementLoadError.INVALID_RESPONSE,
-                )
-            }
-
-            val liveFeedSnapshot = try {
-                when (val result = client.getStats(
-                    siteId,
-                    startSeconds,
-                    endSeconds,
-                    VrmStatsType.LIVE_FEED,
-                )) {
-                    is VrmApiResult.Success -> result.value
-                    is VrmApiResult.Failure -> return@withContext MeasurementLoadResult.Failure(
-                        result.error.toLoadError(),
-                    )
-                }
-            } catch (e: Exception) {
-                return@withContext MeasurementLoadResult.Failure(
-                    MeasurementLoadError.INVALID_RESPONSE,
-                )
-            }
-
-            val merged = mergeSnapshots(venusSnapshot, liveFeedSnapshot)
-                .onlyCompleteBuckets(startSeconds, endSeconds)
+            val snapshot = VrmLiveMeasurementsTranslator.translate(installation)
                 .withFreshness(nowMillis, freshnessMaxAgeMillis)
             MeasurementLoadResult.Success(
                 SiteMeasurements(
                     siteId = siteId,
-                    snapshot = merged,
+                    snapshot = snapshot,
                     fetchedAt = Timestamp.fromMillis(nowMillis),
                     freshnessMaxAgeMillis = freshnessMaxAgeMillis,
                 ),
             )
         }
 
-    /**
-     * Verwirft Punkte außerhalb des angefragten Fensters und den ggf.
-     * zusätzlich gelieferten, noch laufenden Bucket am Fensterende
-     * (`timestamp >= end`). Eine Reihe ohne vollständigen Bucket gilt als
-     * nicht verfügbar.
-     */
-    private fun MeasurementSnapshot.onlyCompleteBuckets(
-        startSeconds: Long,
-        endSeconds: Long,
-    ): MeasurementSnapshot {
-        val startMillis = startSeconds * 1000L
-        val endMillis = endSeconds * 1000L
-        val filtered = series.mapValues { (_, value) ->
-            if (value.points.isEmpty()) {
-                value
-            } else {
-                val complete = value.points.filter { point ->
-                    val ts = point.timestamp.epochMillis
-                    ts >= startMillis && ts < endMillis
-                }
-                if (complete.isEmpty() &&
-                    (value.status == DataStatus.CURRENT || value.status == DataStatus.STALE)
-                ) {
-                    value.copy(points = emptyList(), status = DataStatus.UNAVAILABLE)
-                } else {
-                    value.copy(points = complete)
+    private suspend fun loadInstallation(
+        client: VrmApiClient,
+        siteId: Long,
+    ): LiveInstallationResult {
+        val cachedUser = cachedUserId
+        if (cachedUser != null) {
+            when (val result = client.getInstallations(cachedUser)) {
+                is VrmApiResult.Success -> return result.value
+                    .firstOrNull { it.idSite == siteId }
+                    ?.let { LiveInstallationResult.Success(it) }
+                    ?: LiveInstallationResult.Failure(MeasurementLoadError.FORBIDDEN)
+                is VrmApiResult.Failure -> {
+                    val error = result.error
+                    if (error !is VrmApiError.Unauthorized && error !is VrmApiError.Forbidden) {
+                        return LiveInstallationResult.Failure(error.toLoadError())
+                    }
+                    // Token wurde möglicherweise ersetzt; Benutzer-ID neu ermitteln.
+                    cachedUserId = null
                 }
             }
         }
-        return copy(series = filtered)
+
+        val user = when (val result = client.getCurrentUser()) {
+            is VrmApiResult.Success -> result.value
+            is VrmApiResult.Failure -> {
+                val error = result.error
+                if (error is VrmApiError.Unauthorized || error is VrmApiError.Forbidden) {
+                    cachedUserId = null
+                }
+                return LiveInstallationResult.Failure(error.toLoadError())
+            }
+        }
+        cachedUserId = user.id
+
+        val installations = when (val result = client.getInstallations(user.id)) {
+            is VrmApiResult.Success -> result.value
+            is VrmApiResult.Failure -> {
+                val error = result.error
+                if (error is VrmApiError.Unauthorized || error is VrmApiError.Forbidden) {
+                    cachedUserId = null
+                }
+                return LiveInstallationResult.Failure(error.toLoadError())
+            }
+        }
+        return installations.firstOrNull { it.idSite == siteId }
+            ?.let { LiveInstallationResult.Success(it) }
+            ?: LiveInstallationResult.Failure(MeasurementLoadError.FORBIDDEN)
     }
 
-    private fun mergeSnapshots(
-        primary: MeasurementSnapshot,
-        secondary: MeasurementSnapshot,
-    ): MeasurementSnapshot {
-        val series = DataPoint.entries.associateWith { point ->
-            val first = primary.series[point]
-            val second = secondary.series[point]
-            when {
-                first == null && second == null -> MeasurementSeries(
-                    dataPoint = point,
-                    sourceCode = null,
-                    unit = point.unit,
-                    kind = MeasurementKind.AVERAGE_15_MIN,
-                    status = DataStatus.UNAVAILABLE,
-                    points = emptyList(),
-                    windowSeconds = BUCKET_SECONDS,
-                )
-                first == null -> second!!
-                second == null -> first
-                first.status == DataStatus.UNAVAILABLE -> second
-                else -> first
-            }
-        }
-        return MeasurementSnapshot(
-            series = series,
-            unknownCodes = primary.unknownCodes + secondary.unknownCodes,
-        )
+    private sealed interface LiveInstallationResult {
+        data class Success(val installation: VrmInstallation) : LiveInstallationResult
+        data class Failure(val error: MeasurementLoadError) : LiveInstallationResult
     }
 
     private fun VrmApiError.toLoadError(): MeasurementLoadError = when (this) {
@@ -366,9 +333,6 @@ class MeasurementRepository(
     }
 
     companion object {
-        const val BUCKET_SECONDS: Long = 900L
-        const val DEFAULT_WINDOW_SECONDS: Long = 24L * 60L * 60L
         const val DEFAULT_FRESHNESS_MAX_AGE_MILLIS: Long = 45L * 60L * 1000L
-        private const val MAX_STATS_RANGE_SECONDS: Long = 31L * 24L * 60L * 60L
     }
 }

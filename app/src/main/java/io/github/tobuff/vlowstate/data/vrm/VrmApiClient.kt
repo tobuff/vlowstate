@@ -49,6 +49,13 @@ data class VrmUser(
 )
 
 @Serializable
+data class VrmExtendedAttribute(
+    val code: String = "",
+    val rawValue: JsonElement? = null,
+    val timestamp: JsonElement? = null,
+)
+
+@Serializable
 data class VrmInstallation(
     val idSite: Long,
     val name: String = "",
@@ -57,6 +64,7 @@ data class VrmInstallation(
     @SerialName("last_timestamp") val lastTimestamp: Long? = null,
     val hasMains: Int? = null,
     val hasGenerator: Int? = null,
+    val extended: List<VrmExtendedAttribute>? = null,
 )
 
 enum class VrmStatsType(val apiValue: String) {
@@ -91,9 +99,10 @@ private data class VrmErrorResponse(
  *
  * Implementiert sind ausschließlich dokumentierte, ungefährliche GET-Endpunkte:
  * `GET /users/me` zur Token-Validierung und Benutzerermittlung,
- * `GET /users/{idUser}/installations?extended=1` für die Anlagenliste sowie
- * `GET /installations/{idSite}/stats` (nur `venus`/`live_feed`, `interval=15mins`).
- * Es existieren keine schreibenden HTTP-Methoden.
+ * `GET /users/{idUser}/installations?extended=1` für Anlagenliste und
+ * Live-Messwerte (`extended[]`) sowie `GET /installations/{idSite}/stats`
+ * (nur `venus`/`live_feed`, `interval=15mins`) für die späteren
+ * 15-Minuten-Widgets. Es existieren keine schreibenden HTTP-Methoden.
  */
 class VrmApiClient(
     private val token: String,

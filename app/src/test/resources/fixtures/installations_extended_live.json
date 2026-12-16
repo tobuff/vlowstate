@@ -1,0 +1,65 @@
+{
+  "success": true,
+  "records": [
+    {
+      "idSite": 101,
+      "name": "Beispielanlage",
+      "accessLevel": 3,
+      "timezone": "Europe/Berlin",
+      "timezone_offset": 3600,
+      "last_timestamp": 1700001000,
+      "current_time": "12:30",
+      "hasMains": 1,
+      "hasGenerator": 0,
+      "extended": [
+        {
+          "idDataAttribute": 144,
+          "code": "bs",
+          "dataType": "float",
+          "description": "Battery SOC",
+          "formatWithUnit": "%.1F %%",
+          "rawValue": "55.4",
+          "formattedValue": "55.4 %",
+          "instance": "0",
+          "timestamp": "1700001000"
+        },
+        {
+          "idDataAttribute": null,
+          "code": "consumption",
+          "description": "Consumption",
+          "formatWithUnit": "%.0F W",
+          "rawValue": 810.0,
+          "formattedValue": "810 W",
+          "timestamp": 1700001000
+        },
+        {
+          "idDataAttribute": null,
+          "code": "solar_yield",
+          "description": "Solar_yield",
+          "formatWithUnit": "%.0F W",
+          "rawValue": 1380.0,
+          "formattedValue": "1380 W",
+          "timestamp": 1700001000
+        },
+        {
+          "idDataAttribute": null,
+          "code": "from_to_grid",
+          "description": "From_to_grid",
+          "formatWithUnit": "%.0F W",
+          "rawValue": -20.1,
+          "formattedValue": "-20 W",
+          "timestamp": 1700001000
+        },
+        {
+          "code": "Pdc",
+          "rawValue": false
+        },
+        {
+          "code": "custom_mystery",
+          "rawValue": 42,
+          "timestamp": 1700001000
+        }
+      ]
+    }
+  ]
+}

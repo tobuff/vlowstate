@@ -305,6 +305,8 @@ class VrmApiClientTest {
         assertEquals(101L, installations[0].idSite)
         assertEquals("Anlage A", installations[0].name)
         assertEquals(1, installations[0].accessLevel)
+        assertEquals(1, installations[0].extended?.size)
+        assertEquals("bs", installations[0].extended?.first()?.code)
         assertEquals(202L, installations[1].idSite)
         assertEquals("Anlage B", installations[1].name)
         assertFalse(result.toString().contains(fakeToken))

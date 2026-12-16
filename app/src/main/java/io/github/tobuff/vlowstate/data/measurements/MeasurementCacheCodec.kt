@@ -52,7 +52,9 @@ private data class CachedPoint(
  * `null`; fehlende Reihen bleiben „nicht verfügbar“ und werden niemals `0`.
  */
 object MeasurementCacheCodec {
-    private const val CACHE_VERSION = 1
+    // Version 2: Live-Messwerte (Momentanwerte); ältere Durchschnitts-Caches
+    // aus Version 1 werden bewusst verworfen und nicht als Live-Werte gezeigt.
+    private const val CACHE_VERSION = 2
 
     private val json = Json {
         ignoreUnknownKeys = true

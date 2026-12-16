@@ -173,7 +173,6 @@ fun DashboardApp(
                     DataPoint.BATTERY_SOC,
                     DataPoint.PV_POWER,
                     DataPoint.CONSUMPTION,
-                    DataPoint.GRID_IMPORT_ENERGY,
                     DataPoint.GRID_NET_POWER,
                 )
                 val tiles = displayPoints.mapNotNull { point ->
@@ -212,7 +211,7 @@ fun DashboardApp(
                     }
                 }
                 Text(
-                    text = stringResource(R.string.dashboard_average_hint),
+                    text = stringResource(R.string.dashboard_live_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
