@@ -26,65 +26,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.tobuff.vlowstate.R
-import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
+import io.github.tobuff.vlowstate.data.live.LiveConnectionError
 import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadError
-import io.github.tobuff.vlowstate.data.measurements.MeasurementRepository
 import io.github.tobuff.vlowstate.domain.model.DataPoint
 import io.github.tobuff.vlowstate.domain.model.Measurement
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import io.github.tobuff.vlowstate.domain.model.MeasurementSource
 import java.time.ZoneId
 import java.util.Locale
 
-private const val AUTO_REFRESH_INTERVAL_MILLIS: Long = 1000L
-
 @Composable
 fun DashboardApp(
-    repository: MeasurementRepository,
-    installationCoordinator: InstallationCoordinator,
+    controller: DashboardController,
     onChangeInstallation: () -> Unit,
 ) {
-    val state by repository.state.collectAsState()
-    val scope = rememberCoroutineScope()
-    var siteId by remember { mutableStateOf(installationCoordinator.selectedSiteId()) }
-    var siteName by remember { mutableStateOf<String?>(null) }
+    val state by controller.uiState.collectAsState()
 
-    LaunchedEffect(Unit) {
-        val selected = installationCoordinator.selectedSiteId()
-        siteId = selected
-        if (selected == null) {
+    LaunchedEffect(state.siteId) {
+        if (state.siteId == null) {
             onChangeInstallation()
-        }
-    }
-
-    LaunchedEffect(siteId) {
-        val id = siteId ?: return@LaunchedEffect
-        siteName = installationCoordinator.resolveSiteName(id)
-    }
-
-    // Automatische Aktualisierung im Sekundentakt. Das Repository stellt per
-    // Single-Flight sicher, dass pro Anlage höchstens ein Abruf gleichzeitig
-    // läuft; bei einer Wiederverbindung erscheinen neue Werte automatisch.
-    LaunchedEffect(siteId) {
-        val id = siteId ?: return@LaunchedEffect
-        while (isActive) {
-            val startedAt = System.currentTimeMillis()
-            if (!repository.state.value.isLoading) {
-                repository.refresh(id)
-            }
-            val elapsed = System.currentTimeMillis() - startedAt
-            delay((AUTO_REFRESH_INTERVAL_MILLIS - elapsed).coerceAtLeast(0L))
         }
     }
 
@@ -109,9 +74,10 @@ fun DashboardApp(
                 style = MaterialTheme.typography.titleLarge,
             )
             Text(
-                text = siteName ?: stringResource(R.string.dashboard_site_unknown),
+                text = state.siteName ?: stringResource(R.string.dashboard_site_unknown),
                 style = MaterialTheme.typography.titleMedium,
             )
+            ConnectionStatusCard(connection = state.connection)
             Text(
                 text = state.lastUpdatedAt?.let { updatedAt ->
                     stringResource(
@@ -142,10 +108,10 @@ fun DashboardApp(
             Button(
                 onClick = {
                     if (!state.isLoading) {
-                        scope.launch { repository.refreshSelected() }
+                        controller.refresh()
                     }
                 },
-                enabled = !state.isLoading && siteId != null,
+                enabled = !state.isLoading && state.siteId != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -238,6 +204,47 @@ fun DashboardApp(
 }
 
 @Composable
+private fun ConnectionStatusCard(connection: DashboardConnectionUi) {
+    val containerColor = when (connection.status) {
+        DashboardConnectionStatus.LIVE -> MaterialTheme.colorScheme.primaryContainer
+        DashboardConnectionStatus.CONNECTING,
+        DashboardConnectionStatus.RECONNECTING,
+        -> MaterialTheme.colorScheme.tertiaryContainer
+        DashboardConnectionStatus.OFFLINE -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val contentColor = when (connection.status) {
+        DashboardConnectionStatus.LIVE -> MaterialTheme.colorScheme.onPrimaryContainer
+        DashboardConnectionStatus.CONNECTING,
+        DashboardConnectionStatus.RECONNECTING,
+        -> MaterialTheme.colorScheme.onTertiaryContainer
+        DashboardConnectionStatus.OFFLINE -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(connection.status.labelRes()),
+                style = MaterialTheme.typography.titleSmall,
+                color = contentColor,
+            )
+            connection.detailRes()?.let { detailRes ->
+                Text(
+                    text = stringResource(detailRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = contentColor,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MeasurementTile(
     dataPoint: DataPoint,
     measurement: Measurement,
@@ -277,6 +284,9 @@ private fun MeasurementTile(
                 )
             }
             if (valueText != null) {
+                // REST-Werte tragen einen echten VRM-Messzeitpunkt; MQTT-Werte
+                // haben keinen Messzeitpunkt und zeigen ausschließlich die
+                // lokale Empfangszeit, nie als Messzeitpunkt beschriftet.
                 measurement.timestamp?.let { timestamp ->
                     Text(
                         text = stringResource(
@@ -287,6 +297,23 @@ private fun MeasurementTile(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (measurement.source == MeasurementSource.VRM_MQTT) {
+                    measurement.receivedAt?.let { receivedAt ->
+                        Text(
+                            text = stringResource(
+                                R.string.dashboard_received_time,
+                                DashboardFormatter.formatValueTime(receivedAt.epochMillis, zoneId, locale),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(measurement.source.labelRes()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -318,10 +345,42 @@ private fun StatusBadge(status: DashboardDisplayStatus) {
 }
 
 @StringRes
+private fun DashboardConnectionStatus.labelRes(): Int = when (this) {
+    DashboardConnectionStatus.CONNECTING -> R.string.dashboard_live_connecting
+    DashboardConnectionStatus.LIVE -> R.string.dashboard_live_live
+    DashboardConnectionStatus.RECONNECTING -> R.string.dashboard_live_reconnecting
+    DashboardConnectionStatus.OFFLINE -> R.string.dashboard_live_offline
+}
+
+@StringRes
+private fun DashboardConnectionUi.detailRes(): Int? = when {
+    status != DashboardConnectionStatus.OFFLINE -> null
+    error == LiveConnectionError.TOKEN_MISSING ||
+        error == LiveConnectionError.TOKEN_UNREADABLE ||
+        error == LiveConnectionError.AUTHENTICATION_FAILED ||
+        error == LiveConnectionError.NOT_AUTHORIZED
+    -> R.string.dashboard_live_detail_auth
+    error == LiveConnectionError.CONFIGURATION -> R.string.dashboard_live_detail_config
+    error == LiveConnectionError.NETWORK_UNAVAILABLE ||
+        error == LiveConnectionError.TIMEOUT ||
+        error == LiveConnectionError.BROKER_UNAVAILABLE ||
+        error == LiveConnectionError.TLS_FAILURE
+    -> R.string.dashboard_live_detail_unavailable
+    else -> null
+}
+
+@StringRes
 private fun DashboardDisplayStatus.labelRes(): Int = when (this) {
     DashboardDisplayStatus.CURRENT -> R.string.dashboard_status_current
     DashboardDisplayStatus.STALE -> R.string.dashboard_status_stale
     DashboardDisplayStatus.UNAVAILABLE -> R.string.dashboard_status_unavailable
+}
+
+@StringRes
+private fun MeasurementSource.labelRes(): Int = when (this) {
+    MeasurementSource.VRM_MQTT -> R.string.dashboard_source_mqtt
+    MeasurementSource.VRM_REST_LIVE -> R.string.dashboard_source_rest
+    MeasurementSource.VRM_STATS -> R.string.dashboard_source_stats
 }
 
 @StringRes

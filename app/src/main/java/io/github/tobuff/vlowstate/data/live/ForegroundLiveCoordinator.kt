@@ -87,11 +87,11 @@ class ForegroundLiveCoordinator(
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
     private val onLiveUpdate: (siteId: Long, update: LiveMeasurementUpdate) -> Unit = { _, _ -> },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-) {
+) : LiveSession {
     private val controlMutex = Mutex()
 
     private val _state = MutableStateFlow(LiveConnectionState())
-    val state: StateFlow<LiveConnectionState> = _state.asStateFlow()
+    override val state: StateFlow<LiveConnectionState> = _state.asStateFlow()
 
     private var sessionJob: Job? = null
     private var activeSiteId: Long? = null
@@ -99,7 +99,7 @@ class ForegroundLiveCoordinator(
     @Volatile
     private var generation: Long = 0L
 
-    suspend fun start(siteId: Long) = controlMutex.withLock {
+    override suspend fun start(siteId: Long) = controlMutex.withLock {
         if (siteId <= 0L) return@withLock
         if (activeSiteId == siteId && sessionJob?.isActive == true) return@withLock
         stopSessionLocked()
@@ -107,7 +107,7 @@ class ForegroundLiveCoordinator(
         startSessionLocked(siteId)
     }
 
-    suspend fun stop() = controlMutex.withLock {
+    override suspend fun stop() = controlMutex.withLock {
         activeSiteId = null
         stopSessionLocked()
         _state.value = LiveConnectionState()

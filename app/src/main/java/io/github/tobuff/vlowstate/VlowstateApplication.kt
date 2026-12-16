@@ -19,6 +19,7 @@ import io.github.tobuff.vlowstate.data.token.KeystoreTokenCipher
 import io.github.tobuff.vlowstate.data.token.SharedPreferencesTokenStorage
 import io.github.tobuff.vlowstate.data.token.TokenRepository
 import io.github.tobuff.vlowstate.data.token.TokenSetupCoordinator
+import io.github.tobuff.vlowstate.ui.dashboard.DashboardController
 
 /**
  * App-weite gemeinsame Instanzen für Oberfläche, Widgets und Hintergrundarbeit.
@@ -57,9 +58,9 @@ class VlowstateApplication : Application() {
     }
 
     /**
-     * App-weite Vordergrund-MQTT-Sitzung. Sie wird erst in Etappe F/G an den
-     * sichtbaren Lifecycle angeschlossen; die Live-Updates werden in Etappe E
-     * an das MeasurementRepository angebunden.
+     * App-weite Vordergrund-MQTT-Sitzung. Die Live-Updates werden an das
+     * MeasurementRepository angebunden; der DashboardController startet und
+     * beendet die Sitzung nur bei sichtbarem Dashboard im Vordergrund.
      */
     val foregroundLiveCoordinator: ForegroundLiveCoordinator by lazy {
         ForegroundLiveCoordinator(
@@ -73,6 +74,19 @@ class VlowstateApplication : Application() {
             onLiveUpdate = { siteId, update ->
                 measurementRepository.applyLiveUpdates(siteId, listOf(update))
             },
+        )
+    }
+
+    /**
+     * Verbindet Repository-State, Live-Verbindungsstatus und Vordergrund-
+     * Lifecycle für das Dashboard. Composables führen keine Netzwerkaufrufe aus.
+     */
+    val dashboardController: DashboardController by lazy {
+        DashboardController(
+            repository = measurementRepository,
+            selectedSiteId = { installationCoordinator.selectedSiteId() },
+            resolveSiteName = { siteId -> installationCoordinator.resolveSiteName(siteId) },
+            liveSession = foregroundLiveCoordinator,
         )
     }
 }

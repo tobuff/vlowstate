@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,10 +16,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
-import io.github.tobuff.vlowstate.data.measurements.MeasurementRepository
 import io.github.tobuff.vlowstate.data.token.TokenPresence
 import io.github.tobuff.vlowstate.data.token.TokenSetupCoordinator
 import io.github.tobuff.vlowstate.ui.dashboard.DashboardApp
+import io.github.tobuff.vlowstate.ui.dashboard.DashboardController
 import io.github.tobuff.vlowstate.ui.installations.InstallationApp
 import io.github.tobuff.vlowstate.ui.token.TokenSetupApp
 
@@ -34,7 +35,7 @@ private enum class RootScreen {
 fun VlowstateApp(
     tokenCoordinator: TokenSetupCoordinator,
     installationCoordinator: InstallationCoordinator,
-    measurementRepository: MeasurementRepository,
+    dashboardController: DashboardController,
 ) {
     var screen by remember { mutableStateOf(RootScreen.LOADING) }
 
@@ -48,6 +49,16 @@ fun VlowstateApp(
                 }
             }
             TokenPresence.ABSENT, TokenPresence.UNREADABLE -> RootScreen.TOKEN_SETUP
+        }
+    }
+
+    val dashboardVisible = screen == RootScreen.DASHBOARD
+    DisposableEffect(dashboardVisible) {
+        dashboardController.setDashboardVisible(dashboardVisible)
+        onDispose {
+            if (dashboardVisible) {
+                dashboardController.setDashboardVisible(false)
+            }
         }
     }
 
@@ -69,8 +80,7 @@ fun VlowstateApp(
             onManageToken = { screen = RootScreen.TOKEN_MANAGE },
         )
         RootScreen.DASHBOARD -> DashboardApp(
-            repository = measurementRepository,
-            installationCoordinator = installationCoordinator,
+            controller = dashboardController,
             onChangeInstallation = { screen = RootScreen.INSTALLATIONS },
         )
         RootScreen.TOKEN_MANAGE -> TokenSetupApp(
