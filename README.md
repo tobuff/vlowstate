@@ -30,6 +30,7 @@ Die Entwicklung erfolgt in kleinen, einzeln freizugebenden Etappen. Die verbindl
 - Application ID: `io.github.tobuff.vlowstate`
 - `minSdk 26`, `targetSdk`/`compileSdk 35`, Java 17
 - Debug-Build: `./gradlew :app:assembleDebug`
+- Qualitätsprüfung: `./gradlew :app:testDebugUnitTest :app:lintDebug`
 - Details und Begründungen: `docs/technische-entscheidungen.md`
 
 ## Sicherheit und Nur-Lese-Grundsatz

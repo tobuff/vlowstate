@@ -56,6 +56,14 @@ APK-Ausgabe: `app/build/outputs/apk/debug/app-debug.apk`.
 
 Hinweis: In dieser Umgebung sind JDK/SDK/Gradle unter `.tools/` außerhalb des Repositories installiert; die Pfade sind nicht Teil des Projekts. Der Gradle-Wrapper verwendet die offizielle Gradle-8.9-Distribution.
 
+## CI (Etappe 3)
+
+- GitHub-Actions-Workflow `.github/workflows/ci.yml` läuft bei Push und Pull Request.
+- Schritte: JDK 17 (Temurin), Android-SDK 35 mit Build-Tools 35.0.0, Debug-Build (`:app:assembleDebug`), Unit-Tests (`:app:testDebugUnitTest`), Android Lint (`:app:lintDebug`).
+- Keine Release-Signatur, keine Secrets, keine produktiven Zugangsdaten; Workflow-Berechtigungen auf `contents: read` beschränkt.
+- Schlägt ein Schritt fehl, endet der Job mit Fehlerstatus.
+- Aktuell sind noch keine Unit-Tests vorhanden; der Test-Task läuft mit `NO-SOURCE` durch. Erste Tests folgen in Etappe 4 (API-Client).
+
 ## Sicherheitsgrundsatz
 
 Siehe `docs/api-spezifikation.md`, Abschnitt 0: Ausschließlich lesende GET-Aufrufe; die Victron-Anlage wird niemals verändert. Der Access Token wird niemals veröffentlicht und bleibt außerhalb des Git-Repositories.
