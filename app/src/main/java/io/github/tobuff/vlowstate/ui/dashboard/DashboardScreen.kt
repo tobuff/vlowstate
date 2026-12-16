@@ -41,9 +41,13 @@ import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadError
 import io.github.tobuff.vlowstate.data.measurements.MeasurementRepository
 import io.github.tobuff.vlowstate.domain.model.DataPoint
 import io.github.tobuff.vlowstate.domain.model.Measurement
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 import java.util.Locale
+
+private const val AUTO_REFRESH_INTERVAL_MILLIS: Long = 1000L
 
 @Composable
 fun DashboardApp(
@@ -61,14 +65,27 @@ fun DashboardApp(
         siteId = selected
         if (selected == null) {
             onChangeInstallation()
-            return@LaunchedEffect
         }
-        repository.refreshSelected()
     }
 
     LaunchedEffect(siteId) {
         val id = siteId ?: return@LaunchedEffect
         siteName = installationCoordinator.resolveSiteName(id)
+    }
+
+    // Automatische Aktualisierung im Sekundentakt. Das Repository stellt per
+    // Single-Flight sicher, dass pro Anlage höchstens ein Abruf gleichzeitig
+    // läuft; bei einer Wiederverbindung erscheinen neue Werte automatisch.
+    LaunchedEffect(siteId) {
+        val id = siteId ?: return@LaunchedEffect
+        while (isActive) {
+            val startedAt = System.currentTimeMillis()
+            if (!repository.state.value.isLoading) {
+                repository.refresh(id)
+            }
+            val elapsed = System.currentTimeMillis() - startedAt
+            delay((AUTO_REFRESH_INTERVAL_MILLIS - elapsed).coerceAtLeast(0L))
+        }
     }
 
     val locale = Locale.getDefault()

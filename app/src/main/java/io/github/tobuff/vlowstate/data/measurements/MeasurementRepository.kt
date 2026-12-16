@@ -71,6 +71,7 @@ data class MeasurementRepositoryState(
 class MeasurementRepository(
     private val tokenRepository: TokenRepository,
     private val selectionStorage: InstallationSelectionStorage,
+    private val cacheStorage: MeasurementCacheStorage = NoOpMeasurementCacheStorage,
     private val apiClientFactory: (String) -> VrmApiClient = { token -> VrmApiClient(token) },
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val freshnessMaxAgeMillis: Long = DEFAULT_FRESHNESS_MAX_AGE_MILLIS,
@@ -120,6 +121,10 @@ class MeasurementRepository(
         }
         if (!isOwner) return deferred.await()
 
+        // Nach einem App-Neustart steht der zuletzt gespeicherte Stand sofort
+        // bereit, bevor der Netzwerkabruf beginnt. Die Aktualität wird dabei
+        // immer neu gegen die aktuelle Uhrzeit bewertet.
+        restoreCachedIfNeeded(siteId)
         _state.update { it.copy(isLoading = true, error = null) }
         val result = try {
             performRefresh(siteId)
@@ -134,13 +139,16 @@ class MeasurementRepository(
         }
 
         when (result) {
-            is MeasurementLoadResult.Success -> _state.update {
-                it.copy(
-                    isLoading = false,
-                    current = result.data,
-                    error = null,
-                    lastUpdatedAt = result.data.fetchedAt,
-                )
+            is MeasurementLoadResult.Success -> {
+                saveCached(result.data)
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        current = result.data,
+                        error = null,
+                        lastUpdatedAt = result.data.fetchedAt,
+                    )
+                }
             }
             is MeasurementLoadResult.Failure -> _state.update {
                 it.copy(isLoading = false, error = result.error)
@@ -151,6 +159,51 @@ class MeasurementRepository(
             deferred.complete(result)
         }
         return result
+    }
+
+    private suspend fun restoreCachedIfNeeded(siteId: Long) {
+        if (cacheStorage === NoOpMeasurementCacheStorage) return
+        if (_state.value.current?.siteId == siteId) return
+        val cached = readCached(siteId)
+        _state.update { state ->
+            if (state.current?.siteId == siteId) {
+                state
+            } else {
+                state.copy(
+                    current = cached,
+                    lastUpdatedAt = cached?.fetchedAt,
+                )
+            }
+        }
+    }
+
+    private suspend fun readCached(siteId: Long): SiteMeasurements? =
+        withContext(Dispatchers.IO) {
+            try {
+                val raw = cacheStorage.read(siteId) ?: return@withContext null
+                val decoded = MeasurementCacheCodec.decode(siteId, raw)
+                    ?: return@withContext null
+                decoded.copy(
+                    snapshot = decoded.snapshot.withFreshness(
+                        clock(),
+                        decoded.freshnessMaxAgeMillis,
+                    ),
+                )
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+    private suspend fun saveCached(data: SiteMeasurements) {
+        if (cacheStorage === NoOpMeasurementCacheStorage) return
+        withContext(Dispatchers.IO) {
+            try {
+                val payload = MeasurementCacheCodec.encode(data)
+                cacheStorage.write(data.siteId, payload)
+            } catch (e: Exception) {
+                // Ein Cache-Schreibfehler darf den erfolgreichen Abruf nicht verhindern.
+            }
+        }
     }
 
     private suspend fun failImmediately(error: MeasurementLoadError): MeasurementLoadResult {

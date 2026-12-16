@@ -130,25 +130,29 @@ class DashboardFormatterTest {
     }
 
     @Test
-    fun formatTimestamp_usesLocalDateAndTime() {
+    fun formatTimestamp_usesLocalDateAndTimeIncludingSeconds() {
         assertEquals(
-            "14.11.2023, 22:45",
+            "14.11.2023, 22:45:00",
             DashboardFormatter.formatTimestamp(1_700_001_900_000L, utc, locale),
         )
     }
 
     @Test
-    fun formatValueTime_usesShortDateAndTime() {
+    fun formatValueTime_usesShortDateAndTimeIncludingSeconds() {
         assertEquals(
-            "14.11., 22:45",
+            "14.11., 22:45:00",
             DashboardFormatter.formatValueTime(1_700_001_900_000L, utc, locale),
+        )
+        assertEquals(
+            "14.11., 22:45:23",
+            DashboardFormatter.formatValueTime(1_700_001_923_000L, utc, locale),
         )
     }
 
     @Test
     fun formatTimestamp_respectsTimeZone() {
         assertEquals(
-            "14.11.2023, 23:45",
+            "14.11.2023, 23:45:00",
             DashboardFormatter.formatTimestamp(1_700_001_900_000L, ZoneOffset.ofHours(1), locale),
         )
     }

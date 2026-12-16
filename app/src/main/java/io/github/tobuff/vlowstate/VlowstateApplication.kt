@@ -8,6 +8,7 @@ import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
 import io.github.tobuff.vlowstate.data.installations.InstallationSelectionStorage
 import io.github.tobuff.vlowstate.data.installations.SharedPreferencesInstallationSelectionStorage
 import io.github.tobuff.vlowstate.data.measurements.MeasurementRepository
+import io.github.tobuff.vlowstate.data.measurements.SharedPreferencesMeasurementCacheStorage
 import io.github.tobuff.vlowstate.data.token.KeystoreTokenCipher
 import io.github.tobuff.vlowstate.data.token.SharedPreferencesTokenStorage
 import io.github.tobuff.vlowstate.data.token.TokenRepository
@@ -45,6 +46,7 @@ class VlowstateApplication : Application() {
         MeasurementRepository(
             tokenRepository = tokenRepository,
             selectionStorage = selectionStorage,
+            cacheStorage = SharedPreferencesMeasurementCacheStorage(applicationContext),
         )
     }
 }

@@ -59,10 +59,10 @@ object DashboardFormatter {
     }
 
     fun formatTimestamp(epochMillis: Long, zoneId: ZoneId, locale: Locale): String =
-        DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm", locale)
+        DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm:ss", locale)
             .format(Instant.ofEpochMilli(epochMillis).atZone(zoneId))
 
     fun formatValueTime(epochMillis: Long, zoneId: ZoneId, locale: Locale): String =
-        DateTimeFormatter.ofPattern("dd.MM., HH:mm", locale)
+        DateTimeFormatter.ofPattern("dd.MM., HH:mm:ss", locale)
             .format(Instant.ofEpochMilli(epochMillis).atZone(zoneId))
 }

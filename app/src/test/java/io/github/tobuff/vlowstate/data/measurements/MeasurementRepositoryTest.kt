@@ -27,6 +27,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -77,6 +78,7 @@ class MeasurementRepositoryTest {
     private fun repository(
         tokenRepo: TokenRepository = tokenRepository(),
         selectionStorage: InstallationSelectionStorage = InMemoryInstallationSelectionStorage(),
+        cacheStorage: MeasurementCacheStorage = NoOpMeasurementCacheStorage,
         baseUrl: String = server.url("/").toString(),
         clock: () -> Long = { fixedNow },
         freshnessMaxAgeMillis: Long = 45L * 60L * 1000L,
@@ -85,6 +87,7 @@ class MeasurementRepositoryTest {
     ): MeasurementRepository = MeasurementRepository(
         tokenRepository = tokenRepo,
         selectionStorage = selectionStorage,
+        cacheStorage = cacheStorage,
         apiClientFactory = { candidate ->
             VrmApiClient(
                 token = candidate,
@@ -446,5 +449,180 @@ class MeasurementRepositoryTest {
         val gridExport = snapshot.measurement(DataPoint.GRID_EXPORT_ENERGY)
         assertEquals(DataStatus.UNAVAILABLE, gridExport.status)
         assertNull(gridExport.value)
+    }
+
+    @Test
+    fun refresh_successStoresCacheWithoutCredentials() = runBlocking {
+        server.enqueue(okStats("stats_venus_15min.json"))
+        server.enqueue(okStats("stats_live_feed_15min.json"))
+        val cache = InMemoryMeasurementCacheStorage()
+        val repository = repository(
+            selectionStorage = InMemoryInstallationSelectionStorage(value = 101L),
+            cacheStorage = cache,
+        )
+
+        val result = repository.refreshSelected()
+
+        assertTrue(result is MeasurementLoadResult.Success)
+        val raw = cache.payloadFor(101L)
+        assertNotNull(raw)
+        assertFalse(raw!!.contains(token))
+        assertFalse(raw.lowercase().contains("authorization"))
+        val decoded = MeasurementCacheCodec.decode(101L, raw)
+        assertNotNull(decoded)
+        assertEquals(55.4, decoded!!.snapshot.measurement(DataPoint.BATTERY_SOC).value!!, 0.0001)
+        assertEquals(
+            Timestamp.fromMillis(1700001000000L),
+            decoded.snapshot.measurement(DataPoint.BATTERY_SOC).timestamp,
+        )
+    }
+
+    @Test
+    fun offlineRestart_showsCachedValuesAsStaleWithOriginalTimestamp() = runBlocking {
+        val cache = InMemoryMeasurementCacheStorage()
+        val selection = InMemoryInstallationSelectionStorage(value = 101L)
+        server.enqueue(okStats("stats_venus_15min.json"))
+        server.enqueue(okStats("stats_live_feed_15min.json"))
+        val baseUrl = server.url("/").toString()
+        val online = repository(
+            selectionStorage = selection,
+            cacheStorage = cache,
+            baseUrl = baseUrl,
+            clock = { fixedNow },
+        )
+        assertTrue(online.refreshSelected() is MeasurementLoadResult.Success)
+
+        server.shutdown()
+        serverShutDown = true
+        val later = fixedNow + 60L * 60L * 1000L
+        val offline = repository(
+            selectionStorage = selection,
+            cacheStorage = cache,
+            baseUrl = baseUrl,
+            clock = { later },
+        )
+
+        val result = offline.refreshSelected()
+
+        assertEquals(MeasurementLoadResult.Failure(MeasurementLoadError.OFFLINE), result)
+        val state = offline.state.value
+        assertFalse(state.isLoading)
+        assertEquals(MeasurementLoadError.OFFLINE, state.error)
+        assertEquals(Timestamp.fromMillis(fixedNow), state.lastUpdatedAt)
+        val cached = state.current
+        assertNotNull(cached)
+        assertEquals(101L, cached!!.siteId)
+        assertEquals(Timestamp.fromMillis(fixedNow), cached.fetchedAt)
+        val soc = cached.snapshot.measurement(DataPoint.BATTERY_SOC)
+        assertEquals(DataStatus.STALE, soc.status)
+        assertEquals(55.4, soc.value!!, 0.0001)
+        assertEquals(Timestamp.fromMillis(1700001000000L), soc.timestamp)
+        val gridImport = cached.snapshot.measurement(DataPoint.GRID_IMPORT_ENERGY)
+        assertEquals(DataStatus.STALE, gridImport.status)
+        assertEquals(0.0, gridImport.value!!, 0.0001)
+        val gridExport = cached.snapshot.measurement(DataPoint.GRID_EXPORT_ENERGY)
+        assertEquals(DataStatus.UNAVAILABLE, gridExport.status)
+        assertNull(gridExport.value)
+    }
+
+    @Test
+    fun refresh_withCorruptedCacheDoesNotCrashAndHasNoCurrentData() = runBlocking {
+        val cache = InMemoryMeasurementCacheStorage()
+        cache.put(101L, "{kaputte cache-daten")
+        val deadServer = MockWebServer().also { it.start() }
+        val deadUrl = deadServer.url("/").toString()
+        deadServer.shutdown()
+        val repository = repository(
+            selectionStorage = InMemoryInstallationSelectionStorage(value = 101L),
+            cacheStorage = cache,
+            baseUrl = deadUrl,
+        )
+
+        val result = repository.refreshSelected()
+
+        assertEquals(MeasurementLoadResult.Failure(MeasurementLoadError.OFFLINE), result)
+        val state = repository.state.value
+        assertNull(state.current)
+        assertNull(state.lastUpdatedAt)
+        assertEquals(MeasurementLoadError.OFFLINE, state.error)
+    }
+
+    @Test
+    fun refresh_offlineThenReconnectUpdatesValuesAndCache() = runBlocking {
+        val cache = InMemoryMeasurementCacheStorage()
+        val selection = InMemoryInstallationSelectionStorage(value = 101L)
+        val onlineBaseUrl = server.url("/").toString()
+        val deadServer = MockWebServer().also { it.start() }
+        val deadUrl = deadServer.url("/").toString()
+        deadServer.shutdown()
+        var baseUrl = onlineBaseUrl
+        var now = fixedNow
+        val repository = MeasurementRepository(
+            tokenRepository = tokenRepository(),
+            selectionStorage = selection,
+            cacheStorage = cache,
+            apiClientFactory = { candidate ->
+                VrmApiClient(
+                    token = candidate,
+                    baseUrl = baseUrl.toHttpUrl(),
+                    httpClient = fastHttpClient(),
+                    maxAttempts = 1,
+                    retryBaseDelayMillis = 0L,
+                )
+            },
+            clock = { now },
+        )
+        server.enqueue(okStats("stats_venus_15min.json"))
+        server.enqueue(okStats("stats_live_feed_15min.json"))
+        assertTrue(repository.refreshSelected() is MeasurementLoadResult.Success)
+
+        baseUrl = deadUrl
+        val offline = repository.refresh(101L)
+        assertEquals(MeasurementLoadResult.Failure(MeasurementLoadError.OFFLINE), offline)
+        assertEquals(MeasurementLoadError.OFFLINE, repository.state.value.error)
+        assertEquals(
+            55.4,
+            repository.state.value.current!!.snapshot.measurement(DataPoint.BATTERY_SOC).value!!,
+            0.0001,
+        )
+
+        baseUrl = onlineBaseUrl
+        now = fixedNow + 15L * 60L * 1000L
+        val updatedVenus = """{"success":true,"records":{"bs":[[1700001900000,66.6,65,67]],"consumption":[[1700001900000,700.0]],"solar_yield":[[1700001900000,900.0]],"from_to_grid":[[1700001900000,12.0]]}}"""
+        server.enqueue(MockResponse().setResponseCode(200).setBody(updatedVenus))
+        server.enqueue(okStats("stats_live_feed_15min.json"))
+        val reconnected = repository.refresh(101L)
+
+        assertTrue(reconnected is MeasurementLoadResult.Success)
+        val state = repository.state.value
+        assertFalse(state.isLoading)
+        assertNull(state.error)
+        assertEquals(Timestamp.fromMillis(now), state.lastUpdatedAt)
+        assertEquals(
+            66.6,
+            state.current!!.snapshot.measurement(DataPoint.BATTERY_SOC).value!!,
+            0.0001,
+        )
+        val decoded = MeasurementCacheCodec.decode(101L, cache.payloadFor(101L)!!)
+        assertEquals(66.6, decoded!!.snapshot.measurement(DataPoint.BATTERY_SOC).value!!, 0.0001)
+        assertEquals(Timestamp.fromMillis(now), decoded.fetchedAt)
+    }
+
+    @Test
+    fun refresh_cacheWriteFailureStillReturnsSuccess() = runBlocking {
+        server.enqueue(okStats("stats_venus_15min.json"))
+        server.enqueue(okStats("stats_live_feed_15min.json"))
+        val cache = InMemoryMeasurementCacheStorage(writeSucceeds = false)
+        val repository = repository(
+            selectionStorage = InMemoryInstallationSelectionStorage(value = 101L),
+            cacheStorage = cache,
+        )
+
+        val result = repository.refreshSelected()
+
+        assertTrue(result is MeasurementLoadResult.Success)
+        assertNull(repository.state.value.error)
+        assertNotNull(repository.state.value.current)
+        assertEquals(1, cache.writeAttempts)
     }
 }
