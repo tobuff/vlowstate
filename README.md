@@ -20,9 +20,23 @@ Vlowstate ist eine reine Monitoring-App: Sie liest Daten und zeigt sie an. Es we
 
 ## Status
 
-Das öffentliche Projektgerüst (Etappe 0) ist angelegt. Es sind noch keine App-Funktionen implementiert.
+Etappe 0 (Projektgerüst), Etappe 1 (API-Recherche, siehe `docs/api-spezifikation.md` und `docs/f-droid-anforderungen.md`) und Etappe 2 (minimales Android-Projekt mit leerer Startansicht) sind umgesetzt. Es gibt noch keine API-Anbindung und keine Token-Speicherung.
 
 Die Entwicklung erfolgt in kleinen, einzeln freizugebenden Etappen. Die verbindliche Roadmap liegt im Projektarchiv des Auftraggebers.
+
+## Technische Grundlagen
+
+- Kotlin, Jetpack Compose, Material 3, Gradle Kotlin DSL mit Version Catalog
+- Application ID: `io.github.tobuff.vlowstate`
+- `minSdk 26`, `targetSdk`/`compileSdk 35`, Java 17
+- Debug-Build: `./gradlew :app:assembleDebug`
+- Details und Begründungen: `docs/technische-entscheidungen.md`
+
+## Sicherheit und Nur-Lese-Grundsatz
+
+Vlowstate verändert niemals Einstellungen oder Zustände einer Victron-Anlage. Entwicklung, Tests, App und Widgets verwenden ausschließlich lesende GET-Aufrufe der dokumentierten VRM-API; schreibende HTTP-Methoden und Steuerungsendpunkte sind ausgeschlossen. Der persönliche VRM Access Token wird niemals veröffentlicht und nicht in das Repository, in Logs oder in Test-Fixtures geschrieben. Die verbindlichen Regeln stehen in `docs/api-spezifikation.md`, Abschnitt 0.
+
+In der späteren Token-Etappe enthält die App eine Anleitung, wie der Access Token in der Victron-Weboberfläche erstellt wird.
 
 ## Unabhängigkeit
 

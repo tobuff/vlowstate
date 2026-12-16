@@ -14,6 +14,20 @@ Offizielle Grundlage ist die aktuelle offizielle Victron-VRM-API-Dokumentation:
 
 Zusätzlich wurden am 16. Dezember 2026 schonende GET-Aufrufe gegen `https://vrmapi.victronenergy.com/v2` mit einem persönlichen Access Token durchgeführt (siehe Abschnitt 10). Nichtoffizielle Quellen dienten nur als Hinweis auf Prüfpunkte und werden nicht als bestätigte API-Felder übernommen.
 
+## 0. Verbindliche Sicherheits- und Nur-Lese-Regeln
+
+Diese Regeln gelten ausnahmslos – bei jeder Recherche, Entwicklung, jedem Test, in der App, in Widgets, in der CI und in jeder sonstigen Situation:
+
+- **Die Victron-Installation wird niemals verändert.** Es dürfen keinerlei Einstellungen, Werte, Geräte, Ladeprofile, Betriebsmodi, Alarme oder sonstige Zustände der Anlage geändert werden.
+- **Ausschließlich lesende GET-Endpunkte** verwenden. Kein POST, PUT, PATCH oder DELETE – auch nicht „nur zum Testen“ oder in deaktiviertem Code. Insbesondere nicht verwendet: `/installations/{idSite}/settings`, Token-Erstellungs- oder -Widerrufsendpunkte, Daten-Download, Steuerungs- oder Aktionsendpunkte.
+- **Keine neuen Endpunkte ohne Prüfung:** Jeder zusätzliche Endpunkt muss vor Nutzung in der offiziellen Dokumentation eindeutig als lesend bestätigt und in dieser Spezifikation dokumentiert werden. Im Zweifel wird der Aufruf nicht ausgeführt.
+- **Live-Tests** gegen die echte Anlage sind ausschließlich lesende GET-Abfragen mit schonender Frequenz und ausschließlich mit einem gültigen persönlichen Access Token des Auftraggebers.
+- **Token niemals veröffentlichen:** Der Token wird nicht in das Repository, in Logs, Fehlermeldungen, Crash-Ausgaben, Screenshots, Test-Fixtures, Commits, Releases, CI-Artefakte, Issues oder den Chat geschrieben. Die Tokendatei liegt außerhalb des Git-Repositories.
+- **Automatisierte Tests** dürfen ausschließlich simulierte Antworten (Fixtures) oder read-only GET-Mocks verwenden; Live-Tests dürfen keine mutierenden Aufrufe enthalten. In Tests und im Client dürfen keine Methoden für schreibende HTTP-Verben implementiert werden.
+- **App und Widgets** implementieren ausschließlich Monitoring-Lesefunktionen (GET). Es gibt keine Steuerungsfunktionen und keine Schaltflächen, die Änderungen an der Anlage auslösen könnten.
+- **Fehlende Werte:** Gemäß Auftraggeber-Entscheidung werden nicht verfügbare Werte als „nicht verfügbar“ dargestellt bzw. grau markiert – niemals als `0` und niemals durch erfundene Ersatzwerte.
+- **In-App-Token-Anleitung:** In der Token-Etappe (Etappe 5) wird in der App eine verständliche Anleitung eingebaut, wie der persönliche Access Token in der Victron-Weboberfläche erstellt wird (`Preferences → Integrations → Access tokens`). Der Token wird dort nur einmal angezeigt und muss sofort sicher kopiert werden; Vlowstate fordert niemals das VRM-Passwort an.
+
 ## 1. Grundlagen
 
 - **API-Basisadresse:** `https://vrmapi.victronenergy.com/v2`
@@ -55,10 +69,12 @@ Beide 401-Fälle sind unterscheidbar (`invalid_credentials` ohne/ungültige Anme
 
 ### 2.3 Umgang mit dem Token
 
-- Niemals in Logs, Fehlermeldungen, Crash-Ausgaben, Test-Fixtures, Screenshots oder Repository-Dateien ausgeben.
+- Niemals veröffentlichen: nicht in Logs, Fehlermeldungen, Crash-Ausgaben, Test-Fixtures, Screenshots, Repository-Dateien, Commits, Releases, CI-Artefakte, Issues oder den Chat schreiben.
 - Authentifizierungsheader in sämtlichen Ausgaben maskieren.
 - Nur kurzzeitig im Arbeitsspeicher halten; dauerhafte Speicherung erst ab Etappe 5 verschlüsselt über Android Keystore (AES-GCM).
-- Der für die Recherche verwendete Token lag außerhalb des Git-Repositories und wurde nicht committet.
+- Der für die Recherche verwendete Token lag außerhalb des Git-Repositories und wurde weder committet noch veröffentlicht.
+- In der App wird ab Etappe 5 eine Anleitung zur Token-Erstellung in der Victron-Weboberfläche (`Preferences → Integrations → Access tokens`) angezeigt.
+- Bei Verlust oder Kompromittierung kann der Token im VRM-Portal widerrufen werden.
 
 ## 3. Rate Limits und Fehlerbehandlung
 
