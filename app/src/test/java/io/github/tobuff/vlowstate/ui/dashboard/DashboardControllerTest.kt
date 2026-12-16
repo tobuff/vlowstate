@@ -608,4 +608,107 @@ class DashboardControllerTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun restDataWorksWithoutAnyLiveSession() = runBlocking {
+        installDefaultDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val controller = DashboardController(
+            repository = repository(),
+            selectedSiteId = { 101L },
+            resolveSiteName = { "Testanlage" },
+            liveSession = null,
+            scope = scope,
+        )
+        try {
+            controller.onForeground()
+            controller.setDashboardVisible(true)
+            awaitUntil {
+                controller.uiState.value.current?.siteId == 101L &&
+                    controller.uiState.value.siteName == "Testanlage"
+            }
+            assertEquals(
+                DashboardConnectionStatus.OFFLINE,
+                controller.uiState.value.connection.status,
+            )
+            assertNull(controller.uiState.value.connection.error)
+            assertEquals(
+                1380.0,
+                controller.uiState.value.current!!.snapshot
+                    .measurement(DataPoint.PV_POWER).value!!,
+                0.0001,
+            )
+            awaitUntil { server.requestCount == 2 }
+            delay(250)
+            assertEquals(2, server.requestCount)
+
+            controller.refresh()
+            awaitUntil { server.requestCount >= 3 }
+            delay(200)
+            assertEquals(3, server.requestCount)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun restDataRemainsAvailableWhenMqttSessionIsUnavailable() = runBlocking {
+        installDefaultDispatcher()
+        val failingSession = object : LiveSession {
+            private val _state = MutableStateFlow(
+                LiveConnectionState(
+                    status = LiveConnectionStatus.UNAVAILABLE,
+                    siteId = 101L,
+                    error = LiveConnectionError.CONFIGURATION,
+                ),
+            )
+            override val state = _state
+
+            override suspend fun start(siteId: Long) {
+                throw IllegalStateException("MQTT nicht verfügbar")
+            }
+
+            override suspend fun stop() {
+                _state.value = LiveConnectionState()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val controller = DashboardController(
+            repository = repository(),
+            selectedSiteId = { 101L },
+            resolveSiteName = { "Testanlage" },
+            liveSession = failingSession,
+            scope = scope,
+        )
+        try {
+            controller.onForeground()
+            controller.setDashboardVisible(true)
+            awaitUntil {
+                controller.uiState.value.current?.siteId == 101L &&
+                    controller.uiState.value.siteName == "Testanlage"
+            }
+            assertEquals(
+                DashboardConnectionStatus.OFFLINE,
+                controller.uiState.value.connection.status,
+            )
+            assertEquals(
+                LiveConnectionError.CONFIGURATION,
+                controller.uiState.value.connection.error,
+            )
+            assertEquals(
+                1380.0,
+                controller.uiState.value.current!!.snapshot
+                    .measurement(DataPoint.PV_POWER).value!!,
+                0.0001,
+            )
+            awaitUntil { server.requestCount == 2 }
+            delay(250)
+            assertEquals(2, server.requestCount)
+
+            controller.refresh()
+            awaitUntil { server.requestCount >= 3 }
+        } finally {
+            scope.cancel()
+        }
+    }
 }

@@ -1,6 +1,6 @@
 # ADR-001: Live-Messwerte über Victron Cloud MQTT
 
-**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026); Umsetzung des isolierten Clients in Neuer Etappe D, der Repository-Integration in Neuer Etappe E, der UI-/Vordergrund-Anbindung in Neuer Etappe F und von Lifecycle/Netzwerkwechsel/Fehlerfällen in Neuer Etappe G (16. Dezember 2026)
+**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026); Umsetzung des isolierten Clients in Neuer Etappe D, der Repository-Integration in Neuer Etappe E, der UI-/Vordergrund-Anbindung in Neuer Etappe F, von Lifecycle/Netzwerkwechsel/Fehlerfällen in Neuer Etappe G und der Regression bestehender REST-/Widget-Grundlagen in Neuer Etappe H (16. Dezember 2026)
 
 **Gültig für:** Etappen D–I der Anweisung „Live-MQTT“
 
@@ -227,3 +227,14 @@ Lifecycle, Netzwerkwechsel und Fehlerfälle sind umgesetzt:
 - **Anlagenwechsel:** `DashboardController` stoppt die alte Sitzung vor dem Start der neuen; `MeasurementRepository` verwirft den sichtbaren Stand der alten Anlage und ignoriert alte Live-Updates; verspätete MQTT-Callbacks werden per Generationenzähler verworfen.
 - **Status/UI:** Bei `RECONNECTING` mit Netzwerk-/Timeout-/Broker-/TLS-Fehler erscheint „Keine Netzwerkverbindung. Wiederverbindung läuft automatisch.“; der Auth-Hinweis nennt ungültigen/abgelaufenen/widerrufenen Token und die Tokenverwaltung.
 - **Tests:** Erweiterte `ForegroundLiveCoordinatorTest`, `DashboardControllerTest`, `TokenSetupCoordinatorTest` und `ManifestAndBackupRulesTest`. Etappe-G-Abschlusslauf: 201 Tests in 21 Suites, 0 Fehler, 0 übersprungen; `assembleDebug`/`lintDebug` erfolgreich (0 Errors, 10 bekannte Warnungen). Echte Geräteprüfung von `NetworkCallback`, WLAN-/Mobilfunk-Wechsel, Prozessneustart und Compose-Darstellung steht mangels Emulator/Gerät aus; das echte Token und die echte Anlage wurden nicht verwendet.
+
+## 12. Umsetzungsstand Neue Etappe H
+
+Die Regression der bisherigen REST-Funktionen ist geprüft und abgesichert:
+
+- **Widgets/WorkManager:** Es gibt im Projekt noch keine Widgets und keine WorkManager-Abhängigkeit; die Roadmap-Etappen 11/12 stehen aus. Die laufende 15-Minuten-Widget-Aktualisierung ist daher noch nicht prüfbar. Geprüft wurde die dafür reservierte Grundlage: `/stats` bleibt unverändert den Widgets vorbehalten (`VrmStatsTranslator` liefert `AVERAGE_15_MIN` mit `VRM_STATS`, `VrmApiClient.getStats` bleibt ein reiner GET-Pfad) und MQTT schreibt weiterhin nur `CURRENT`-Werte und nie 15-Minuten-Mittel.
+- **Cache/Trennung:** Der Cache v3 speichert und liest `VRM_STATS`-15-Minuten-Reihen verlustfrei (neuer Test); MQTT überschreibt `AVERAGE_15_MIN` weiterhin nicht (bestehender Test).
+- **MQTT-Ausfall:** Neue `DashboardControllerTest`-Fälle belegen, dass die App ohne Live-Sitzung (`liveSession = null`) sowie bei fehlgeschlagenem Sitzungsstart und `UNAVAILABLE` weiter den REST-Snapshot lädt, Werte anzeigt, „Offline“ mit Fehlerhinweis meldet und der manuelle Refresh funktioniert.
+- **Kein Polling:** `DashboardScreen`, `DashboardController` und `MeasurementRepository` enthalten keinen Polling-Loop/kein `delay`/kein `while`/kein 3-Sekunden-Intervall; `RegressionGuardsTest` prüft das statisch zusammen mit der getrennten `/stats`-/MQTT-Grenze.
+- **Bestehende Funktionen:** Anlagenliste, historische `/stats`-Daten, Tokenverwaltung und Offline-Cache bleiben über die vorhandenen Tests unverändert grün. Es wurde keine Produktionslogik geändert; das echte Token und die echte Anlage wurden nicht verwendet.
+- Etappe-H-Abschlusslauf: 206 Tests in 22 Suites, 0 Fehler, 0 übersprungen; `assembleDebug` und `lintDebug` erfolgreich (0 Errors, 10 bekannte Warnungen). Offen bleiben Widgets/WorkManager (Etappen 11/12) sowie Geräte-/Launcher-Prüfungen mangels Emulator/Gerät.

@@ -370,4 +370,43 @@ class MeasurementCacheTest {
         """.trimIndent()
         assertNull(MeasurementCacheCodec.decode(101L, raw))
     }
+
+    @Test
+    fun encodeDecode_roundTripsStatsAverage15MinSeries() {
+        val statsSeries = mapOf(
+            DataPoint.BATTERY_SOC to MeasurementSeries(
+                dataPoint = DataPoint.BATTERY_SOC,
+                sourceCode = "bs",
+                unit = MeasurementUnit.PERCENT,
+                kind = MeasurementKind.AVERAGE_15_MIN,
+                status = DataStatus.CURRENT,
+                points = listOf(
+                    MeasurementPoint(
+                        timestamp = Timestamp.fromMillis(1_700_001_000_000L),
+                        mean = 55.4,
+                        min = 54.0,
+                        max = 56.0,
+                    ),
+                ),
+                windowSeconds = 900L,
+                source = MeasurementSource.VRM_STATS,
+            ),
+        )
+        val original = SiteMeasurements(
+            siteId = 101L,
+            snapshot = MeasurementSnapshot(series = statsSeries),
+            fetchedAt = Timestamp.fromMillis(1_700_001_900_000L),
+            freshnessMaxAgeMillis = 45L * 60L * 1000L,
+        )
+
+        val encoded = MeasurementCacheCodec.encode(original)
+        val decoded = MeasurementCacheCodec.decode(101L, encoded)
+
+        assertEquals(original, decoded)
+        val series = decoded!!.snapshot.series[DataPoint.BATTERY_SOC]!!
+        assertEquals(MeasurementKind.AVERAGE_15_MIN, series.kind)
+        assertEquals(MeasurementSource.VRM_STATS, series.source)
+        assertEquals(900L, series.windowSeconds)
+        assertNull(series.latestValue)
+    }
 }
