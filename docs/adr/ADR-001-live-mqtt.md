@@ -1,0 +1,194 @@
+# ADR-001: Live-Messwerte über Victron Cloud MQTT
+
+**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026)
+
+**Gültig für:** Etappen D–I der Anweisung „Live-MQTT“
+
+**Entscheidungsträger:** Auftraggeber / Entwicklung
+
+## 1. Kontext
+
+Die geöffnete App soll Messwerte ereignisgesteuert über den Victron-Cloud-MQTT-Broker aktualisieren. Die Widgets behalten ihren 15-Minuten-Rhythmus über REST `/stats` und WorkManager. Die bestehende REST-Architektur (Etappen 1–10) bleibt erhalten und wird nicht ersetzt.
+
+In **Neue Etappe B** wurde die Verbindung außerhalb der App nachgewiesen (Zugangsdaten nie in Repository, Logs oder Berichten):
+
+- Broker dynamisch aus `GET /users/{idUser}/installations?extended=1`: `mqtt_host = mqtt50.victronenergy.com`, Port `8883`.
+- TLS 1.3, Hostname- und Zertifikatsprüfung aktiv. Die Kette wird von System-CAs abgelehnt und von der offiziellen `venus-ca.crt` aus `victronenergy/dbus-flashmq` verifiziert.
+- Authentifizierung mit VRM-E-Mail als Username und `Token <ACCESS_TOKEN>` als Passwort: `CONNACK rc=0`; Abo nur auf `N/<portal-id>/...` (ohne globale Wildcards, ohne `W/`-Topics).
+- Keine retained Messages (0 Nachrichten nach Abo, bis Keep-alive ausgelöst wurde).
+- `R/<portal-id>/keepalive` wurde mit dem **Owner-/Vollzugriffstoken** akzeptiert; `full_publish_completed`-Echo (Venus OS ≥ 3.50) funktionierte. Ein `Monitor Only`-Test war mit dem vorhandenen Token nicht möglich. Deshalb wird **kein GX-`R/keepalive` in der App** implementiert; der Initial-Snapshot kommt über REST.
+- Live-Änderungen trafen im Sekundenbereich ein (Netzleistung ca. 1 s, Verbrauch ca. 1–3 s); MQTT-Payloads enthalten keinen Messzeitstempel.
+
+## 2. Entscheidung
+
+### 2.1 Wiederverwendete bestehende Bausteine
+
+| Bereich | Bestehendes Element | Verwendung |
+|---|---|---|
+| Token | `data.token.TokenRepository` | Einzige Tokenquelle. Liefert den Token im Arbeitsspeicher an die MQTT-Sitzung; keine zweite Tokenverwaltung, keine Persistierung des MQTT-Passworts. |
+| Anlagenwahl | `InstallationSelectionStorage`, `InstallationCoordinator` | Gewählte `idSite` und Anzeigename; kein MQTT-Zustand in der Auswahl gespeichert. |
+| REST-API | `VrmApiClient` | Weiterhin ausschließlich lesende GETs für Benutzer, Anlagen inkl. `extended=1`, aktuellen Snapshot und `/stats`. `VrmUser` wird um das nur im Speicher gehaltene Feld `email` ergänzt; `VrmInstallation` um `identifier` und `mqttHost` (`@SerialName("mqtt_host")`). Diese Werte werden weder geloggt noch im Cache/SharedPreferences gespeichert. `mqtt_webhost` bleibt zunächst ungenutzt. |
+| REST-Übersetzung | `VrmLiveMeasurementsTranslator` | Übersetzt weiterhin `extended[]` für den Initial-Snapshot und den kontrollierten Fallback. |
+| Datenhaltung | `MeasurementRepository` | Bleibt die gemeinsame Datenquelle und der einzige Weg in den UI-State. Erhält eine klar begrenzte Eingabemethode für normalisierte Live-Updates (z. B. `applyLiveUpdates(siteId, updates)`) mit Anlagenprüfung und Merge-Regeln; REST-Refresh und Single-Flight bleiben erhalten. |
+| Cache | `MeasurementCacheCodec`, `MeasurementCacheStorage` | Wird in Etappe E auf Version 3 erweitert (Quelle und Empfangszeit); keine Zugangsdaten. Version-2-Daten werden beim Lesen sicher auf `VRM_REST_LIVE` migriert oder bei Inkonsistenz verworfen; niemals als MQTT-Wert gekennzeichnet. |
+| Domain-Modell | `Measurement`/`MeasurementSeries`, `MeasurementKind`, `DataStatus`, `Timestamp` | `MeasurementKind` trennt weiterhin `CURRENT` (MQTT/REST-Live) von `AVERAGE_15_MIN` (Widgets). Geplante minimale Erweiterung: `MeasurementSource` (`VRM_REST_LIVE`, `VRM_MQTT`, `VRM_STATS`) sowie `receivedAt: Timestamp?` getrennt vom bestehenden `timestamp` (Messzeitpunkt). Bei MQTT ohne Gerätezeit bleibt `timestamp = null`, `receivedAt` ist die lokale Empfangszeit. |
+| App-Verdrahtung | `VlowstateApplication` | Hält weiterhin die gemeinsamen Instanzen. Die neue MQTT-Sitzung wird als eine app-weite Instanz ergänzt, nicht in Composables erzeugt. |
+| Widgets | `VrmStatsTranslator`, `/stats`-Pfad | Unverändert den Widgets vorbehalten. MQTT schreibt nur `CURRENT`-Werte, niemals 15-Minuten-Mittelwerte; Widgets bleiben unabhängig von der MQTT-Verbindung. |
+
+### 2.2 Neue, getrennte Schichten (Paket `data.live`)
+
+1. **`VrmMqttTransport`** – dünner Adapter um die MQTT-Bibliothek. Kapselt TLS-Verbindung, Authentifizierung, CONNECT/SUBSCRIBE/DISCONNECT und eingehende Roh-Nachrichten. Öffentliche API nur typisiert und eng begrenzt (z. B. `connect(...)`, `subscribeToInstallation(portalId, topicFilters)`, `disconnect()`; keine generische Methode `publish(topic, payload)`). Kein `W/`- oder `R/`-Support. Ein optionales `sendKeepAlive(...)` wird in Etappe D **nicht** implementiert, weil die `Monitor-Only`-Berechtigung dafür nicht nachgewiesen ist.
+2. **`VrmNotificationTopicParser`** – parst und validiert `N/<portal-id>/<service-type>/<device-instance>/<D-Bus-path>` gegen die aktuell gewählte Portal-ID und die erlaubten Topic-Muster. Ignoriert fremde Portal-IDs, unbekannte Pfade, `W/`- und `R/`-Topics und malformed Topics. Akzeptiert nur `N/`-Notifications der aktiven Anlage.
+3. **`VrmNotificationTranslator`** – reine Normalisierung von Topic + JSON-Payload + lokaler Empfangszeit in `LiveMeasurementUpdate(dataPoint, value, unit, status, topic, receivedAt)`:
+   - JSON-Objekt mit `value`; Zahl (auch `0.0`) gültig;
+   - `null`, fehlendes `value`, leerer Payload, nichtnumerische Werte und kaputtes JSON werden nie zu `0`;
+   - `null`/leerer Payload bedeutet „Quelle nicht verfügbar“; malformed/unerwartete Payloads überschreiben keinen gültigen Wert;
+   - Topic-Pfade und Instanznummern werden nicht aus der Referenzanlage fest verdrahtet; `+` ist nur innerhalb der installationsbezogenen Filter erlaubt.
+4. **`LiveMqttSession` / `ForegroundLiveCoordinator`** – Lifecycle- und Verbindungszustandesmaschine (siehe Abschnitt 4), Reconnect mit begrenztem Backoff und Jitter, Tokenwechsel, Anlagenwechsel und REST-Resync. Gibt Verbindungsstatus als eigenen Flow aus; Messwerte werden über den normalisierten Eingang an `MeasurementRepository` weitergegeben.
+5. **`VrmMqttConfig`** – Konstanten (Port 8883, Protokoll-Keepalive 30 s, Connect-Timeout, Backoff-Parameter). Kein fester Broker-Hostname im Code.
+6. **TLS-Vertrauensanker** – die offizielle `venus-ca.crt` wird in Etappe D als Ressource (z. B. `app/src/main/res/raw/venus_ca.crt`) mit Provenienz- und Lizenzangabe eingebunden und über `TrustManagerFactory`/`SSLContext` für den Broker-Socket verwendet. Herkunft: `victronenergy/dbus-flashmq`, Master-Commit `88d485fe45a0573940a0d7ab84fa2827a467bb9d` (14. Dezember 2026), Repo-Lizenz MIT, Datei-SHA-256 `cb326b3788d11109fc0a1d16006c62e1e4996e7b6eb141c680cca1a3d7058710`, Zertifikat gültig 2014-09-17 bis 2114-08-24 (CCGX Certificate Authority, Victron Energy B.V.).
+
+### 2.3 MQTT-Bibliothek
+
+**Gewählt:** Eclipse Paho Java Client, Maven `org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5`.
+
+| Kriterium | Feststellung |
+|---|---|
+| Lizenz | Dual **EPL-2.0 / EDL-1.0** (EDL-1.0 entspricht BSD-3-Clause); kompatibel mit GPL-3.0-or-later und F-Droid. |
+| Abhängigkeiten / Größe | Keine transitiven Laufzeitabhängigkeiten; Jar ca. 242 KB (Maven Central). |
+| Wartung | Projekt nicht archiviert; letzte Veröffentlichung 1.2.5 (Juli 2020), letzter Push 2024, viele offene Tickets. Stabil und verbreitet, aber geringe Release-Frequenz. Mitigation: Kapselung in `VrmMqttTransport`; ein späterer Wechsel bleibt auf ein Paket begrenzt. |
+| Android-Kompatibilität | Java-Client läuft auf JVM und Android; `minSdk 26` deckt die HTTPS-Endpunkt-Identifikation (`setEndpointIdentificationAlgorithm("HTTPS")`) ab. Kein Android-Service, keine Play-Services, kein Foreground-Service. |
+| TLS | `MqttConnectOptions.setSocketFactory(...)` für eigenen, streng geprüften `SSLSocketFactory`; `setHttpsHostnameVerificationEnabled(true)` ist Standard und wird nicht deaktiviert; kein Trust-all, kein permissiver `HostnameVerifier`. |
+| Protokoll | MQTT 3.1.1 (Protokolllevel 4), wie im PoC verifiziert; QoS 0; Clean Session; automatischer Paho-Reconnect deaktiviert (eigene begrenzte Backoff-Logik). |
+| Client-ID | Eindeutig pro App-Instanz/Sitzung, z. B. `vlowstate-<siteId>-<kurze Zufallskennung>`; genau eine aktive Verbindung pro Vordergrundsitzung. |
+
+**Verworfene Alternativen:**
+
+- **HiveMQ MQTT Client 1.4.2** (Apache-2.0, aktiv gepflegt): bringt Netty, RxJava2, Reactive Streams, Dagger, JCTools u. a. mit; für wenige Abos und niedrige Nachrichtenrate unnötig groß und komplex (Android-Packaging-Zusatzregeln nötig).
+- **Paho Android Service**: ältere Service-/Broadcast-Architektur, nicht benötigt und ungeeignet für die Vordergrundbeschränkung.
+- **Eigene MQTT-Implementierung auf OkHttp**: OkHttp ist ein HTTP-Client und implementiert kein MQTT; eine Eigenimplementierung wäre fehleranfällig und unnötig.
+- **WebSocket-MQTT (`mqtt_webhost`)**: zunächst nicht implementiert; nur erneut prüfen, falls TLS-TCP auf 8883 sich in relevanten Mobilfunknetzen als nicht nutzbar erweist.
+
+Die Abhängigkeit wird erst in **Etappe D** in `gradle/libs.versions.toml` und `app/build.gradle.kts` aufgenommen; Etappe C ändert ausschließlich die Dokumentation.
+
+## 3. Topic- und Datenpunktzuordnung
+
+Abonnements werden ausschließlich nach erfolgreichem CONNECT für die aktive Portal-ID gesetzt. Kein `#`, kein `N/#`, keine installationsübergreifenden Filter. `+` wird nur innerhalb der Installation für dynamische Geräteinstanzen verwendet.
+
+| Datenpunkt | Erlaubter Filter (Portal-ID gebunden) | Beobachtetes Topic (Etappe B) | Einheit / Bedeutung |
+|---|---|---|---|
+| Batterie-SoC | `N/<portal-id>/system/0/Dc/Battery/Soc` | `N/<portal-id>/system/0/Dc/Battery/Soc` → `{"value":71.0}` | %; passt zu REST `bs` |
+| PV-Leistung | `N/<portal-id>/pvinverter/+/Ac/Power`, `N/<portal-id>/system/0/Dc/Pv/Power` | `pvinverter/20/Ac/Power` → `{"value":0.0}` (Instanz 20 dynamisch); `system/0/Dc/Pv/Power` → `{"value":null}` | W; AC-gekoppelter PV-Wechselrichter bzw. DC-Aggregat; keine feste Instanznummer |
+| Verbrauch | `N/<portal-id>/system/0/Ac/Consumption/+/Power` | `Consumption/L1/Power` `{"value":210.19}`, L2/L3 analog | W je Phase; kein Gesamt-Topic beobachtet. Gesamtwert nur als Summe vollständig vorliegender Phasen, sofern in Etappe E gegen REST `consumption` plausibilisiert; sonst kein MQTT-Update (REST-Wert bleibt) |
+| Netzleistung (signed) | `N/<portal-id>/grid/+/Ac/Power`; Fallback `N/<portal-id>/system/0/Ac/Grid/+/Power` | `grid/40/Ac/Power` → `{"value":18.52}`; `system/0/Ac/Grid/L1..L3/Power` | W, vorzeichenbehaftet: positiv = Bezug, negativ = Einspeisung; entspricht `DataPoint.GRID_NET_POWER`, **nicht** reinem Netzbezug |
+
+Regeln:
+
+- Alle Beobachtungen stammen aus Etappe B; es werden keine nicht beobachteten Topic-Namen erfunden. Für andere Anlagenkonfigurationen bleiben der REST-Snapshot und die generische Fehlerbehandlung aktiv.
+- Topic-Muster mit dynamischen Instanzen werden gegen die erlaubten Muster geprüft; unbekannte Topics werden ignoriert und nicht an die UI weitergereicht.
+- Payloads mit `{"value": null}`, leerem Payload, fehlendem `value`, nichtnumerischem Typ oder kaputtem JSON werden sicher behandelt und nie als `0` dargestellt. Ein explizites `null`/Geräteverschwinden markiert die betroffene Quelle als nicht verfügbar; ein ungültiger Payload überschreibt keinen gültigen Stand.
+- Mehrere Quellen für denselben Datenpunkt werden nicht ungeprüft aufsummiert. Prioritäts-/Aggregationsregeln werden in Etappe E festgelegt und getestet (insbesondere Verbrauchsphasen und mehrere PV-/Meter-Geräte).
+- Notification-Payloads enthalten keinen Messzeitstempel: Im Modell bleibt `timestamp = null`, `receivedAt` ist die lokale Empfangszeit. REST-Werte behalten ihren VRM-Zeitstempel.
+
+## 4. Datenfluss, Lifecycle, Reconnect und REST-Fallback
+
+### 4.1 Datenfluss
+
+```text
+VlowstateApplication
+  ├─ TokenRepository ───────────────┐ (Token nur im Speicher)
+  ├─ InstallationCoordinator ───────┤ idSite / Name
+  ├─ VrmApiClient (nur GET) ────────┼─> REST-Snapshot / extended=1 / Fallback
+  ├─ MeasurementCache ──────────────┘
+  │
+  ├─ ForegroundLiveCoordinator
+  │    ├─ TokenRepository + VrmInstallation (mqtt_host, identifier, email transient)
+  │    ├─ VrmMqttTransport (TLS 8883, Paho)  ──> eingehende N/<portal-id>/...
+  │    ├─ VrmNotificationTopicParser         ──> nur aktive Portal-ID, erlaubte Muster
+  │    └─ VrmNotificationTranslator          ──> normalisierte LiveMeasurementUpdate
+  │
+  └─ MeasurementRepository (einzige gemeinsame Datenquelle)
+       ├─ Merge: REST-Snapshot + MQTT-Updates (Quelle, receivedAt, timestamp, kind)
+       ├─ StateFlow<MeasurementRepositoryState> ──> UI (Etappe F)
+       └─ MeasurementCache (Version 3, keine Zugangsdaten)
+
+Widgets (später, Etappe 11/12): WorkManager -> /stats (AVERAGE_15_MIN) -> eigener Pfad
+keine Abhängigkeit von MQTT; kein MQTT im Hintergrund
+```
+
+### 4.2 Initialisierung und Merge
+
+1. Beim Öffnen der Live-Ansicht wird zuerst der vorhandene Cache-Stand angezeigt.
+2. `MeasurementRepository` lädt den aktuellen REST-Snapshot (`/users/me` bei Bedarf, `/users/{idUser}/installations?extended=1`). Daraus stammen Initialwerte, `mqtt_host`, `identifier` und (nur im Speicher) die E-Mail für den MQTT-Username.
+3. `ForegroundLiveCoordinator` startet die einzelne MQTT-Verbindung nur bei Vordergrund, gewählter Anlage und gültigem Token. Nach erfolgreichem CONNACK werden die erlaubten installationsbezogenen Filter abonniert.
+4. Nach jedem (Wieder-)Verbindungsaufbau wird genau ein REST-Snapshot angestoßen (nicht periodisch), damit keine retained Messages vorausgesetzt werden. Der REST-Snapshot wird nicht parallel in mehrfachen Schleifen ausgeführt (Single-Flight).
+5. Merge-Regel: Ein gültiger MQTT-Wert mit lokalem `receivedAt` ersetzt für denselben Datenpunkt einen älteren REST-Wert; ein REST-Snapshot überschreibt keinen MQTT-Wert, der nach Beginn dieses REST-Abrufs empfangen wurde (Vergleich über lokale Empfangs-/Abrufzeit). Unvollständige MQTT-Updates überschreiben keine vollständigen REST-Werte. Ein `null`/Geräteverschwinden entfernt nur die MQTT-Quelle; ohne verbleibende gültige Quelle wird der Punkt nicht verfügbar (kein `0`).
+6. Es gibt **keine** 3-Sekunden- oder 1-Sekunden-REST-Polling-Schleife mehr; die bisherige `AUTO_REFRESH_INTERVAL_MILLIS`-Schleife wird in Etappe F/G entfernt. Manueller Refresh bleibt als bewusster REST-Abruf erhalten; bei MQTT-Verbindungsverlust bleiben letzte Werte sichtbar, werden aber als nicht live/möglicherweise veraltet gekennzeichnet.
+
+### 4.3 Verbindungszustände
+
+- `IDLE` (nicht gestartet / Hintergrund)
+- `CONNECTING` (TLS/CONNECT läuft)
+- `LIVE` (CONNACK + SUBACK erfolgreich)
+- `RECONNECTING` (vorübergehender Fehler, Backoff aktiv)
+- `AUTH_FAILED` (CONNACK 4/5 oder eindeutiger Authentifizierungsfehler; kein aggressives Retry, Tokenwechsel/manueller Neustart nötig)
+- `OFFLINE`/`UNAVAILABLE` (Netzwerk nicht verfügbar) und Meldung „Daten nicht verfügbar“ in der UI, getrennt von der Wertalterung.
+
+### 4.4 Reconnect, Token, Anlage und Hintergrund
+
+- **Backoff:** exponentiell mit Jitter, Start 1 s, Faktor 2, Deckel 60 s, Jitter ±20 %; Reset erst nach erfolgreichem CONNACK + SUBACK. Keine endlosen Retries bei ungültigem Token (`AUTH_FAILED`).
+- **Netzwerkwechsel:** Erkennung über `ConnectivityManager`/`NetworkCallback` nur im Vordergrund (normale Berechtigung `ACCESS_NETWORK_STATE` wird erst in Etappe G ergänzt); löst kontrollierten Reconnect mit Re-Subscribe und REST-Snapshot aus. Keine Reconnects im Hintergrund.
+- **Tokenwechsel:** laufende Sitzung abbrechen, Verbindung schließen, neuen Token aus `TokenRepository` laden, neue Verbindung mit neuen Zugangsdaten; alte Zugangsdaten nicht weiterverwenden. Ein `401`/`403` der REST-Seite und ein MQTT-Authentifizierungsfehler werden getrennt behandelt.
+- **Anlagenwechsel:** alte Sitzung vollständig beenden (DISCONNECT, Socket schließen, Callback/Coroutine abbrechen, alte Filters verwerfen), dann neue Anlage initialisieren; keine Vermischung von Topics/Werten verschiedener Anlagen.
+- **Hintergrund/Prozessende:** Verbindung kontrolliert schließen, Abos verwerfen, keine Keepalives senden, keine Reconnects; kein Foreground Service, keine Benachrichtigungen, keine dauerhafte Verbindung. Nach Prozessneustart wird keine Verbindung vorausgesetzt.
+
+### 4.5 GX-Keep-alive
+
+Wegen des nicht möglichen `Monitor Only`-Tests in Etappe B wird **kein** `R/<portal-id>/keepalive` verwendet. Der initiale Datenbestand wird ausschließlich per REST geladen. Falls der Auftraggeber später einen `Monitor Only`-Nachweis mit separatem Lese-Token vorlegt, kann eine typisierte `sendKeepAlive`-Operation mit exakt dokumentiertem Payload (`suppress-republish`, Echo-Option) in einer eigenen freigegebenen Etappe ergänzt werden; bis dahin bleibt sie aus der API und Tests ausgeschlossen.
+
+## 5. Sicherheits- und Nur-Lese-Invarianten
+
+- Ausschließlich `N/<portal-id>/...` abonnieren; kein `W/`, kein `R/`-Publish, kein Steuerbefehl, keine generische Publish-API in UI-/ViewModel-Nähe.
+- Zugangsdaten (Token, `Token <ACCESS_TOKEN>`, E-Mail, Auth-Header) werden niemals geloggt, in Exceptions abgebildet, in Dateien/Cache/SharedPreferences/Backups geschrieben oder in Berichte/Commits übernommen. E-Mail bleibt nur während der Sitzung im Speicher; kein VRM-Passwort, keine VRM-Passwortabfrage.
+- TLS strikt: `ssl://<mqtt_host>:8883`, `CERT_REQUIRED`, Hostnameprüfung an, CA ausschließlich aus geprüfter eingebundener `venus-ca.crt`; kein Trust-all, kein deaktivierter Hostname-Check, kein Klartext-MQTT.
+- Keine Foreground-Services, keine Benachrichtigungen, kein Hintergrund-Reconnect, keine Analytics/Tracking/Telemetrie.
+- Bestehende Berechtigung bleibt `INTERNET`; `ACCESS_NETWORK_STATE` kommt nur hinzu, falls der Netzwerk-Callback in Etappe G umgesetzt wird (normale Berechtigung, kein Hintergrunddienst).
+- Widgets bleiben unabhängig: WorkManager/`/stats`/15-Minuten-Mittel werden nicht von MQTT gesteuert und nicht mit Momentanwerten überschrieben.
+
+## 6. Testszenarien für die Folgeetappen
+
+### Etappe D – isolierter MQTT-Client
+- CONNECT mit TLS 8883, gültiger CA und Hostname; falsche CA, falscher Hostname und abgelaufenes/ungültiges Zertifikat werden abgelehnt.
+- Authentifizierungsfehler (`CONNACK` 4/5) wird als `AUTH_FAILED` gemappt; keine Endlos-Retries.
+- Parser: gültige Topics der aktiven Portal-ID, dynamische Instanzen (`pvinverter/+/...`), fremde Portal-ID, `W/`, `R/`, unbekannte Pfade, malformed Topics.
+- Übersetzer: Zahlenwert, `0.0` gültig, `null`, fehlendes `value`, leerer Payload, nichtnumerische Werte, kaputtes JSON, doppelte Nachrichten, unbekannte Topics ohne sichtbare Änderung.
+- Kein `W/`-Publish und keine generische Publish-Methode; Token/E-Mail/Header erscheinen nicht in Logs oder Testartefakten.
+- `disconnect()` beendet Socket, Abos und Callbacks; keine Timer/Threads übrig.
+
+### Etappe E – Repository-Integration
+- Gültiges MQTT-Update ersetzt den korrekten Datenpunkt; andere Datenpunkte bleiben unverändert.
+- Nicht zugeordnete Topics und unvollständige/ungültige Payloads ändern keine sichtbaren Werte; kein fehlender Wert wird zu `0`.
+- `source`, `receivedAt` und `timestamp` werden korrekt gesetzt und im Cache Version 3 gespeichert/gelesen; Version-2-Migration ist sicher.
+- REST-Snapshot und MQTT-Merge: neuerer MQTT-Wert wird nicht durch älteren REST-Wert überschrieben; nach Reconnect wird REST erneut geladen.
+- Mehrere Anlagen werden nicht vermischt; Anlagenwechsel trennt alte Zuordnung; `AVERAGE_15_MIN`/Widgets bleiben unberührt.
+- Phasen-Summen-/PV-/Mehrquellen-Regeln sind gegen reale REST-Werte plausibilisiert oder bleiben konservativ deaktiviert.
+
+### Etappe F/G – UI und Lifecycle
+- Wertänderung erscheint ohne manuelles Neuladen; wiederholte Änderungen aktualisieren nur den betroffenen State; unveränderte Werte erzeugen keine künstlichen Änderungen.
+- Status „Verbinde“, „Live“, „Wiederverbindung“, „Offline“, „Daten nicht verfügbar“ getrennt von Wertalterung; Empfangszeit wird nicht als Messzeit ausgegeben.
+- Keine REST-Polling-Schleife im Dashboard; manueller Refresh funktioniert weiter.
+- Vordergrund → Hintergrund trennt sauber; Wiederöffnen verbindet neu + REST-Snapshot; WLAN/Mobilfunk-Wechsel, Netzwerkausfall, Token ungültig/ersetzen, Anlagenwechsel und Prozessneustart wie in Abschnitt 4.
+- Kein Foreground Service/keine Benachrichtigung; Manifest-/Backup-Regeln bleiben korrekt.
+
+### Etappe H/I – Regression und Gesamtprüfung
+- Alle bisherigen 117 Unit-Tests sowie REST-, Token-, Cache- und Anlagenfunktionen bleiben grün; `/stats`-Pfad und 15-Minuten-Logik bleiben unverändert für Widgets.
+- Keine Zugangsdaten in Logs/Exceptions/Artefakten; keine unsichere TLS-Konfiguration; keine `W/`-Topics; keine zu breiten Abos; keine Hintergrundverbindung/Threads; begrenzter Speicher; realistische Dokumentation der Verzögerung.
+
+## 7. Konsequenzen und offene Punkte
+
+- **TLS/Android-Risiko:** Die offizielle `venus-ca.crt` hat `Basic Constraints: CA:TRUE` ohne `critical`-Flag; Python 3.14 lehnt sie im Strict-Modus ab, OpenSSL akzeptiert sie. Ob Android/Conscrypt die Kette ohne Zusatzmaßnahmen akzeptiert, muss in Etappe D/I auf einem echten Gerät geprüft werden. Keine Umgehung der Zertifikats-/Hostnameprüfung; falls Android die CA ablehnt, wird die Ursache geklärt und eine strenge, dokumentierte Lösung mit dem Auftraggeber abgestimmt.
+- **`Monitor Only`/`R/keepalive`:** weiterhin nicht nachgewiesen; REST-Snapshot bleibt Standard. Ein späterer Test mit separatem Lese-Token ändert diese ADR nur nach eigener Freigabe.
+- **MQTT-Zeitstempel:** Payloads liefern keinen Messzeitpunkt; die App speichert und kennzeichnet nur die lokale Empfangszeit. Keine Genauigkeitsversprechen.
+- **Datenpunkte:** Verbrauchssumme aus Phasen, dynamische PV-/Meter-Instanzen und mehrere Quellen sind in Etappe E zu plausibilisieren; PV war im Referenztest 0 W (Nacht/keine Erzeugung), ein Nicht-null-Tageswert ist noch zu beobachten.
+- **Bibliothekswartung:** Paho 1.2.5 ist stabil, aber alt; der Adapter bleibt klein und austauschbar. Sicherheits-/Wartungslage wird in Etappe I erneut geprüft.
+- **Keine Geräte-/Emulatorprüfung:** In dieser Entwicklungsumgebung stehen kein Emulator/KVM und kein Android-Gerät zur Verfügung; sichtbare UI, Android-Keystore, echte TLS-/Netzwerkwechsel und Hintergrundverhalten müssen manuell auf einem Gerät geprüft werden.
