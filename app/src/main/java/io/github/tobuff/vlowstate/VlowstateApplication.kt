@@ -7,6 +7,7 @@ import android.app.Application
 import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
 import io.github.tobuff.vlowstate.data.installations.InstallationSelectionStorage
 import io.github.tobuff.vlowstate.data.installations.SharedPreferencesInstallationSelectionStorage
+import io.github.tobuff.vlowstate.data.live.AndroidNetworkMonitor
 import io.github.tobuff.vlowstate.data.live.ForegroundLiveCoordinator
 import io.github.tobuff.vlowstate.data.live.LiveSnapshotRefresher
 import io.github.tobuff.vlowstate.data.live.PahoVrmMqttTransport
@@ -39,7 +40,14 @@ class VlowstateApplication : Application() {
     }
 
     val tokenSetupCoordinator: TokenSetupCoordinator by lazy {
-        TokenSetupCoordinator(repository = tokenRepository)
+        TokenSetupCoordinator(
+            repository = tokenRepository,
+            onTokenChanged = {
+                measurementRepository.onTokenChanged()
+                installationCoordinator.onTokenChanged()
+                dashboardController.onTokenChanged()
+            },
+        )
     }
 
     val installationCoordinator: InstallationCoordinator by lazy {
@@ -74,6 +82,7 @@ class VlowstateApplication : Application() {
             onLiveUpdate = { siteId, update ->
                 measurementRepository.applyLiveUpdates(siteId, listOf(update))
             },
+            networkMonitor = AndroidNetworkMonitor(applicationContext),
         )
     }
 

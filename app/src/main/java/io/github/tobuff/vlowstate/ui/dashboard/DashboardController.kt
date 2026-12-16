@@ -159,6 +159,33 @@ class DashboardController(
         requestSync()
     }
 
+    /** Meldet einen Anlagenwechsel; alte Sitzung wird getrennt, neue Anlage gestartet. */
+    fun onInstallationChanged() {
+        requestSync()
+    }
+
+    /** Meldet einen Tokenwechsel; alte Sitzung und alte Daten werden verworfen. */
+    fun onTokenChanged() {
+        scope.launch {
+            syncMutex.withLock {
+                activeSiteId = null
+                nameJob?.cancel()
+                nameJob = null
+                snapshotJob?.cancel()
+                snapshotJob = null
+                try {
+                    liveSession?.stop()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Ein Stoppfehler darf die UI nicht blockieren.
+                }
+                siteMetadata.value = SiteMetadata(siteId = selectedSiteId())
+            }
+            requestSync()
+        }
+    }
+
     /** Manueller REST-Refresh; ersetzt das frühere periodische Polling. */
     fun refresh() {
         scope.launch {
@@ -180,7 +207,8 @@ class DashboardController(
                 } else {
                     null
                 }
-                if (target == activeSiteId) return@withLock
+                val previousTarget = activeSiteId
+                if (target == previousTarget) return@withLock
 
                 activeSiteId = target
                 nameJob?.cancel()
@@ -199,6 +227,16 @@ class DashboardController(
                     }
                     siteMetadata.value = SiteMetadata()
                     return@withLock
+                }
+
+                if (previousTarget != null) {
+                    try {
+                        liveSession?.stop()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Ein Stoppfehler darf die UI nicht blockieren.
+                    }
                 }
 
                 siteMetadata.value = SiteMetadata(siteId = target, siteName = null)

@@ -354,6 +354,13 @@ private fun DashboardConnectionStatus.labelRes(): Int = when (this) {
 
 @StringRes
 private fun DashboardConnectionUi.detailRes(): Int? = when {
+    status == DashboardConnectionStatus.RECONNECTING &&
+        (error == LiveConnectionError.NETWORK_UNAVAILABLE ||
+            error == LiveConnectionError.TIMEOUT ||
+            error == LiveConnectionError.BROKER_UNAVAILABLE ||
+            error == LiveConnectionError.TLS_FAILURE)
+    -> R.string.dashboard_live_detail_network
+    status == DashboardConnectionStatus.RECONNECTING -> R.string.dashboard_live_detail_unavailable
     status != DashboardConnectionStatus.OFFLINE -> null
     error == LiveConnectionError.TOKEN_MISSING ||
         error == LiveConnectionError.TOKEN_UNREADABLE ||

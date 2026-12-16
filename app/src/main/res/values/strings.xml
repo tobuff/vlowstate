@@ -91,9 +91,10 @@
     <string name="dashboard_live_live">Live</string>
     <string name="dashboard_live_reconnecting">Wiederverbindung …</string>
     <string name="dashboard_live_offline">Offline</string>
-    <string name="dashboard_live_detail_auth">Daten nicht verfügbar: Der Token fehlt oder wurde nicht akzeptiert.</string>
+    <string name="dashboard_live_detail_auth">Daten nicht verfügbar: Der Token ist ungültig, abgelaufen oder wurde widerrufen. Bitte ersetze ihn in der Tokenverwaltung.</string>
     <string name="dashboard_live_detail_config">Daten nicht verfügbar: Die Live-Verbindung ist nicht konfiguriert.</string>
     <string name="dashboard_live_detail_unavailable">Daten nicht verfügbar: Die Live-Verbindung ist derzeit nicht erreichbar.</string>
+    <string name="dashboard_live_detail_network">Keine Netzwerkverbindung. Wiederverbindung läuft automatisch.</string>
 
     <string name="dashboard_value_unavailable">Nicht verfügbar</string>
     <string name="dashboard_status_current">Aktuell</string>

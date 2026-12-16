@@ -124,6 +124,26 @@ class MeasurementRepository(
         require(freshnessMaxAgeMillis >= 0L)
     }
 
+    /**
+     * Nach einem Tokenwechsel werden nur im Speicher gehaltene Zuordnungen
+     * (Benutzer-ID, REST-/MQTT-Schichten und sichtbarer Stand) verworfen,
+     * damit keine Daten des alten Tokens weiterverwendet werden.
+     */
+    fun onTokenChanged() {
+        cachedUserId = null
+        synchronized(layersLock) {
+            layers = null
+            _state.update { state ->
+                state.copy(
+                    isLoading = false,
+                    current = null,
+                    error = null,
+                    lastUpdatedAt = null,
+                )
+            }
+        }
+    }
+
     /** Manuelle Aktualisierung der lokal gespeicherten Standardanlage. */
     suspend fun refreshSelected(): MeasurementLoadResult {
         val siteId = try {
@@ -448,8 +468,21 @@ class MeasurementRepository(
     }
 
     private suspend fun restoreCachedIfNeeded(siteId: Long) {
-        if (cacheStorage === NoOpMeasurementCacheStorage) return
         if (_state.value.current?.siteId == siteId) return
+        if (cacheStorage === NoOpMeasurementCacheStorage) {
+            synchronized(layersLock) {
+                if (_state.value.current?.siteId == siteId) return@synchronized
+                layers = null
+                _state.update { state ->
+                    if (state.current?.siteId == siteId) {
+                        state
+                    } else {
+                        state.copy(current = null, lastUpdatedAt = null)
+                    }
+                }
+            }
+            return
+        }
         val cached = readCached(siteId)
         synchronized(layersLock) {
             if (_state.value.current?.siteId == siteId) return@synchronized

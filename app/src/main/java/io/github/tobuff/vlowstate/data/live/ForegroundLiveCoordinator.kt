@@ -86,6 +86,7 @@ class ForegroundLiveCoordinator(
     private val clientIdFactory: (Long) -> String = { siteId -> VrmMqttConfig.newClientId(siteId) },
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
     private val onLiveUpdate: (siteId: Long, update: LiveMeasurementUpdate) -> Unit = { _, _ -> },
+    private val networkMonitor: NetworkMonitor? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : LiveSession {
     private val controlMutex = Mutex()
@@ -95,6 +96,7 @@ class ForegroundLiveCoordinator(
 
     private var sessionJob: Job? = null
     private var activeSiteId: Long? = null
+    private var monitorStarted: Boolean = false
 
     @Volatile
     private var generation: Long = 0L
@@ -102,28 +104,73 @@ class ForegroundLiveCoordinator(
     override suspend fun start(siteId: Long) = controlMutex.withLock {
         if (siteId <= 0L) return@withLock
         if (activeSiteId == siteId && sessionJob?.isActive == true) return@withLock
-        stopSessionLocked()
+        stopSessionLocked(stopMonitor = false)
         activeSiteId = siteId
+        ensureMonitorLocked()
         startSessionLocked(siteId)
     }
 
     override suspend fun stop() = controlMutex.withLock {
         activeSiteId = null
-        stopSessionLocked()
+        stopSessionLocked(stopMonitor = true)
         _state.value = LiveConnectionState()
     }
 
     /** Nach einem Tokenwechsel wird die alte Sitzung geschlossen und neu verbunden. */
     suspend fun onTokenChanged() = controlMutex.withLock {
         val siteId = activeSiteId ?: return@withLock
-        stopSessionLocked()
+        stopSessionLocked(stopMonitor = false)
+        ensureMonitorLocked()
         startSessionLocked(siteId)
     }
 
     /** Anlagenwechsel: alte Sitzung vollständig beenden, dann neue Anlage starten. */
     suspend fun onInstallationChanged(siteId: Long) = start(siteId)
 
+    private fun ensureMonitorLocked() {
+        val monitor = networkMonitor ?: return
+        if (monitorStarted) return
+        monitorStarted = true
+        try {
+            monitor.start { event -> onNetworkEvent(event) }
+        } catch (e: Exception) {
+            monitorStarted = false
+        }
+    }
+
+    private fun stopMonitorLocked() {
+        val monitor = networkMonitor ?: return
+        if (!monitorStarted) return
+        monitorStarted = false
+        runCatching { monitor.stop() }
+    }
+
+    /**
+     * Netzwerkwechsel oder -ausfall lösen nur bei aktiver Vordergrund-Sitzung
+     * einen kontrollierten Neuaufbau aus. Bei nicht wiederholbaren Fehlern
+     * (Auth/Konfiguration) und nach `stop()` bleiben Ereignisse wirkungslos.
+     */
+    private fun onNetworkEvent(event: NetworkStatusEvent) {
+        scope.launch {
+            controlMutex.withLock {
+                val siteId = activeSiteId ?: return@withLock
+                val status = _state.value.status
+                if (status == LiveConnectionStatus.IDLE ||
+                    status == LiveConnectionStatus.AUTH_FAILED ||
+                    status == LiveConnectionStatus.UNAVAILABLE
+                ) {
+                    return@withLock
+                }
+                if (sessionJob?.isActive != true) return@withLock
+                stopSessionLocked(stopMonitor = false)
+                ensureMonitorLocked()
+                startSessionLocked(siteId)
+            }
+        }
+    }
+
     private fun startSessionLocked(siteId: Long) {
+        ensureMonitorLocked()
         val sessionGeneration = ++generation
         val clientId = try {
             clientIdFactory(siteId)
@@ -141,7 +188,7 @@ class ForegroundLiveCoordinator(
         }
     }
 
-    private suspend fun stopSessionLocked() {
+    private suspend fun stopSessionLocked(stopMonitor: Boolean) {
         generation++
         val job = sessionJob
         sessionJob = null
@@ -149,6 +196,9 @@ class ForegroundLiveCoordinator(
             job.cancel()
             runCatching { transport.disconnect() }
             job.join()
+        }
+        if (stopMonitor) {
+            stopMonitorLocked()
         }
     }
 
@@ -415,6 +465,7 @@ class ForegroundLiveCoordinator(
     ) {
         if (generation != sessionGeneration) return
         runCatching { transport.disconnect() }
+        stopMonitorLocked()
         if (generation != sessionGeneration) return
         _state.value = LiveConnectionState(
             status = status,

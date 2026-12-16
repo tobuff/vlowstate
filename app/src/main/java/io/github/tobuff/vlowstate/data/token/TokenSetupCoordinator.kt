@@ -6,6 +6,7 @@ package io.github.tobuff.vlowstate.data.token
 import io.github.tobuff.vlowstate.data.vrm.VrmApiClient
 import io.github.tobuff.vlowstate.data.vrm.VrmApiError
 import io.github.tobuff.vlowstate.data.vrm.VrmApiResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -34,6 +35,7 @@ sealed interface TokenSubmitResult {
 class TokenSetupCoordinator(
     private val repository: TokenRepository,
     private val apiClientFactory: (String) -> VrmApiClient = { token -> VrmApiClient(token) },
+    private val onTokenChanged: suspend () -> Unit = {},
 ) {
     suspend fun checkPresence(): TokenPresence = withContext(Dispatchers.IO) {
         repository.checkTokenPresence()
@@ -60,15 +62,34 @@ class TokenSetupCoordinator(
         val saved = withContext(Dispatchers.IO) {
             repository.saveToken(token)
         }
-        return if (saved) {
-            TokenSubmitResult.Saved
-        } else {
-            TokenSubmitResult.Rejected(TokenRejection.STORAGE_ERROR)
+        if (!saved) {
+            return TokenSubmitResult.Rejected(TokenRejection.STORAGE_ERROR)
         }
+        notifyTokenChanged()
+        return TokenSubmitResult.Saved
     }
 
     suspend fun deleteToken(): Boolean = withContext(Dispatchers.IO) {
-        repository.deleteToken()
+        val deleted = repository.deleteToken()
+        if (deleted) {
+            notifyTokenChanged()
+        }
+        deleted
+    }
+
+    /**
+     * Meldet einen erfolgreichen Tokenwechsel bzw. -löschung an die
+     * Live-Sitzung. Ein Fehler dabei darf das Speichern/Löschen nicht
+     * rückgängig machen und wird nicht nach außen gegeben.
+     */
+    private suspend fun notifyTokenChanged() {
+        try {
+            onTokenChanged()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Die Live-Sitzung wird beim nächsten Vordergrundstart ohnehin neu aufgebaut.
+        }
     }
 
     private fun VrmApiError.toRejection(): TokenRejection = when (this) {

@@ -44,6 +44,11 @@ class InstallationCoordinator(
     @Volatile
     private var cachedInstallations: List<Installation>? = null
 
+    /** Nach einem Tokenwechsel wird der zwischengespeicherte Anlagenbestand verworfen. */
+    fun onTokenChanged() {
+        cachedInstallations = null
+    }
+
     suspend fun loadInstallations(): InstallationsLoadResult = withContext(Dispatchers.IO) {
         val token = when (val loaded = tokenRepository.loadToken()) {
             TokenLoadResult.Absent -> return@withContext InstallationsLoadResult.Failure(

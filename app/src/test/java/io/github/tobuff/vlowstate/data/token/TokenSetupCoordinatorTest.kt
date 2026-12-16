@@ -47,6 +47,7 @@ class TokenSetupCoordinatorTest {
         maxAttempts: Int = 1,
         baseUrl: String = server.url("/").toString(),
         httpClient: OkHttpClient = fastHttpClient(),
+        onTokenChanged: suspend () -> Unit = {},
     ): TokenSetupCoordinator = TokenSetupCoordinator(
         repository = repository,
         apiClientFactory = { candidate ->
@@ -58,6 +59,7 @@ class TokenSetupCoordinatorTest {
                 retryBaseDelayMillis = 0L,
             )
         },
+        onTokenChanged = onTokenChanged,
     )
 
     private fun okUserResponse(): MockResponse = MockResponse()
@@ -227,6 +229,35 @@ class TokenSetupCoordinatorTest {
         assertNull(storage.value)
         assertTrue(cipher.deleteKeyCalled)
         assertEquals(TokenPresence.ABSENT, coordinator.checkPresence())
+    }
+
+    @Test
+    fun submitAndDeleteNotifyTokenChangedOnlyOnSuccess() = runBlocking {
+        val storage = InMemoryTokenStorage()
+        val repository = TokenRepository(FakeTokenCipher(), storage)
+        var notifications = 0
+        val coordinator = coordinator(
+            repository = repository,
+            onTokenChanged = { notifications++ },
+        )
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"success":false,"errors":"invalid","error_code":"invalid_token"}"""),
+        )
+        assertEquals(
+            TokenSubmitResult.Rejected(TokenRejection.INVALID_TOKEN),
+            coordinator.submit(token),
+        )
+        assertEquals(0, notifications)
+
+        server.enqueue(okUserResponse())
+        assertEquals(TokenSubmitResult.Saved, coordinator.submit(token))
+        assertEquals(1, notifications)
+
+        assertTrue(coordinator.deleteToken())
+        assertEquals(2, notifications)
     }
 
     @Test

@@ -4,6 +4,7 @@
 package io.github.tobuff.vlowstate.ui.dashboard
 
 import io.github.tobuff.vlowstate.data.installations.InMemoryInstallationSelectionStorage
+import io.github.tobuff.vlowstate.data.installations.InstallationSelectionStorage
 import io.github.tobuff.vlowstate.data.live.LiveConnectionError
 import io.github.tobuff.vlowstate.data.live.LiveConnectionState
 import io.github.tobuff.vlowstate.data.live.LiveConnectionStatus
@@ -35,6 +36,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -83,9 +85,10 @@ class DashboardControllerTest {
         cacheStorage: MeasurementCacheStorage = NoOpMeasurementCacheStorage,
         clock: () -> Long = { fixedNow },
         baseUrl: String = server.url("/").toString(),
+        selectionStorage: InstallationSelectionStorage = InMemoryInstallationSelectionStorage(value = 101L),
     ): MeasurementRepository = MeasurementRepository(
         tokenRepository = tokenRepository(),
-        selectionStorage = InMemoryInstallationSelectionStorage(value = 101L),
+        selectionStorage = selectionStorage,
         cacheStorage = cacheStorage,
         apiClientFactory = { candidate ->
             VrmApiClient(
@@ -368,6 +371,166 @@ class DashboardControllerTest {
             assertEquals(DataStatus.CURRENT, socRepeat.status)
             assertEquals(formattedBefore, DashboardFormatter.formatValue(socRepeat, java.util.Locale.GERMANY))
             assertEquals(pvBefore, afterRepeat.series[DataPoint.PV_POWER])
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun reopenAfterBackgroundReconnectsAndRefreshesSnapshot() = runBlocking {
+        installDefaultDispatcher()
+        val live = FakeLiveSession()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val controller = DashboardController(
+            repository = repository(),
+            selectedSiteId = { 101L },
+            resolveSiteName = { "Testanlage" },
+            liveSession = live,
+            scope = scope,
+        )
+        try {
+            controller.onForeground()
+            controller.setDashboardVisible(true)
+            awaitUntil {
+                live.starts.toList() == listOf(101L) &&
+                    controller.uiState.value.current?.siteId == 101L
+            }
+            awaitUntil { server.requestCount == 2 }
+
+            controller.onBackground()
+            awaitUntil {
+                live.stops.get() >= 1 &&
+                    controller.uiState.value.connection.status == DashboardConnectionStatus.OFFLINE
+            }
+            val requestsWhileBackground = server.requestCount
+            delay(200)
+            assertEquals(requestsWhileBackground, server.requestCount)
+
+            controller.onForeground()
+            awaitUntil {
+                live.starts.toList() == listOf(101L, 101L) &&
+                    server.requestCount >= requestsWhileBackground + 1
+            }
+            assertEquals(DashboardConnectionStatus.LIVE, controller.uiState.value.connection.status)
+            assertEquals(101L, controller.uiState.value.current?.siteId)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun installationChangeStopsOldSessionAndShowsOnlyNewSiteData() = runBlocking {
+        val bothSites = """{"success":true,"records":[
+            {"idSite":101,"name":"Erste Anlage","accessLevel":3,"timezone":"Europe/Berlin","timezone_offset":3600,"last_timestamp":1700001000,"current_time":"12:30","hasMains":1,"hasGenerator":0,"extended":[{"code":"bs","rawValue":"55.4","timestamp":"1700001000"}]},
+            {"idSite":202,"name":"Zweite Anlage","accessLevel":3,"timezone":"Europe/Berlin","timezone_offset":3600,"last_timestamp":1700001000,"current_time":"12:30","hasMains":1,"hasGenerator":0,"extended":[{"code":"bs","rawValue":"77.7","timestamp":"1700001000"}]}
+        ]}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path == "/users/me") {
+                    meResponse()
+                } else {
+                    installationsResponse(bothSites)
+                }
+        }
+        var selected = 101L
+        val selection = InMemoryInstallationSelectionStorage(value = selected)
+        val live = FakeLiveSession()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val repository = repository(selectionStorage = selection)
+        val controller = DashboardController(
+            repository = repository,
+            selectedSiteId = { selected },
+            resolveSiteName = { siteId ->
+                if (siteId == 202L) "Zweite Anlage" else "Erste Anlage"
+            },
+            liveSession = live,
+            scope = scope,
+        )
+        try {
+            controller.onForeground()
+            controller.setDashboardVisible(true)
+            awaitUntil {
+                controller.uiState.value.current?.siteId == 101L &&
+                    controller.uiState.value.siteName == "Erste Anlage"
+            }
+            assertEquals(
+                55.4,
+                controller.uiState.value.current!!
+                    .snapshot.measurement(DataPoint.BATTERY_SOC).value!!,
+                0.0001,
+            )
+
+            selected = 202L
+            selection.value = 202L
+            controller.onInstallationChanged()
+            awaitUntil {
+                controller.uiState.value.current?.siteId == 202L &&
+                    controller.uiState.value.siteName == "Zweite Anlage"
+            }
+            assertEquals(listOf(101L, 202L), live.starts.toList())
+            assertTrue(live.stops.get() >= 1)
+            assertEquals(
+                77.7,
+                controller.uiState.value.current!!
+                    .snapshot.measurement(DataPoint.BATTERY_SOC).value!!,
+                0.0001,
+            )
+
+            // Updates der alten Anlage werden nach dem Wechsel ignoriert.
+            assertFalse(
+                repository.applyLiveUpdates(
+                    101L,
+                    listOf(
+                        update(
+                            DataPoint.BATTERY_SOC,
+                            10.0,
+                            receivedAt = Timestamp.fromMillis(fixedNow + 5_000L),
+                        ),
+                    ),
+                ),
+            )
+            assertEquals(
+                77.7,
+                controller.uiState.value.current!!
+                    .snapshot.measurement(DataPoint.BATTERY_SOC).value!!,
+                0.0001,
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun tokenChangeStopsSessionAndReloadsData() = runBlocking {
+        installDefaultDispatcher()
+        val live = FakeLiveSession()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val repository = repository()
+        val controller = DashboardController(
+            repository = repository,
+            selectedSiteId = { 101L },
+            resolveSiteName = { "Testanlage" },
+            liveSession = live,
+            scope = scope,
+        )
+        try {
+            controller.onForeground()
+            controller.setDashboardVisible(true)
+            awaitUntil {
+                controller.uiState.value.current?.siteId == 101L &&
+                    live.starts.toList() == listOf(101L)
+            }
+            val requestsBefore = server.requestCount
+
+            repository.onTokenChanged()
+            controller.onTokenChanged()
+            awaitUntil {
+                live.stops.get() >= 1 &&
+                    live.starts.toList() == listOf(101L, 101L) &&
+                    server.requestCount >= requestsBefore + 1 &&
+                    controller.uiState.value.current?.siteId == 101L
+            }
+            assertEquals(DashboardConnectionStatus.LIVE, controller.uiState.value.connection.status)
         } finally {
             scope.cancel()
         }

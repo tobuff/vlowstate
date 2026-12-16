@@ -1,6 +1,6 @@
 # ADR-001: Live-Messwerte über Victron Cloud MQTT
 
-**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026); Umsetzung des isolierten Clients in Neuer Etappe D und der Repository-Integration in Neuer Etappe E (16. Dezember 2026)
+**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026); Umsetzung des isolierten Clients in Neuer Etappe D, der Repository-Integration in Neuer Etappe E, der UI-/Vordergrund-Anbindung in Neuer Etappe F und von Lifecycle/Netzwerkwechsel/Fehlerfällen in Neuer Etappe G (16. Dezember 2026)
 
 **Gültig für:** Etappen D–I der Anweisung „Live-MQTT“
 
@@ -152,7 +152,7 @@ Wegen des nicht möglichen `Monitor Only`-Tests in Etappe B wird **kein** `R/<po
 - Zugangsdaten (Token, `Token <ACCESS_TOKEN>`, E-Mail, Auth-Header) werden niemals geloggt, in Exceptions abgebildet, in Dateien/Cache/SharedPreferences/Backups geschrieben oder in Berichte/Commits übernommen. E-Mail bleibt nur während der Sitzung im Speicher; kein VRM-Passwort, keine VRM-Passwortabfrage.
 - TLS strikt: `ssl://<mqtt_host>:8883`, `CERT_REQUIRED`, Hostnameprüfung an, CA ausschließlich aus geprüfter eingebundener `venus-ca.crt`; kein Trust-all, kein deaktivierter Hostname-Check, kein Klartext-MQTT.
 - Keine Foreground-Services, keine Benachrichtigungen, kein Hintergrund-Reconnect, keine Analytics/Tracking/Telemetrie.
-- Bestehende Berechtigung bleibt `INTERNET`; `ACCESS_NETWORK_STATE` kommt nur hinzu, falls der Netzwerk-Callback in Etappe G umgesetzt wird (normale Berechtigung, kein Hintergrunddienst).
+- Bestehende Berechtigung bleibt `INTERNET`; `ACCESS_NETWORK_STATE` wurde in Etappe G für den reinen Vordergrund-Netzwerk-Callback ergänzt (normale Berechtigung, kein Hintergrunddienst).
 - Widgets bleiben unabhängig: WorkManager/`/stats`/15-Minuten-Mittel werden nicht von MQTT gesteuert und nicht mit Momentanwerten überschrieben.
 
 ## 6. Testszenarien für die Folgeetappen
@@ -215,4 +215,15 @@ Die Live-Daten sind in der Dashboard-Oberfläche angebunden:
 - **Lifecycle:** `MainActivity.onStart/onStop` und die Sichtbarkeit des Dashboard-Screens steuern `ForegroundLiveCoordinator.start(siteId)`/`stop()`. Hintergrund oder Verlassen des Dashboards beendet die Sitzung; beim Zurückkehren wird neu verbunden und der REST-Snapshot über die Sitzung erneuert. Kein Foreground Service, keine Benachrichtigung.
 - **Status und Zeit:** Verbindungsstatus „Verbinde …“, „Live“, „Wiederverbindung …“, „Offline“ (plus „Daten nicht verfügbar“-Hinweis bei Auth-/Konfigurations-/Netzwerkfehlern) wird getrennt von der Wertalterung angezeigt. MQTT-Kacheln zeigen `Quelle: MQTT-Live` und `Empfangen: …` (lokale Empfangszeit), nie einen erfundenen Messzeitpunkt; REST-Kacheln behalten `Wert vom …` und zeigen `Quelle: VRM (REST)`.
 - **Tests:** `DashboardControllerTest` prüft Statusabbildung, genau einen Snapshot ohne Polling, manuellen Refresh, Stopp im Hintergrund, MQTT-Wertänderungen ohne Neuladen (nur betroffener Datenpunkt, gleicher Wert ohne künstliche Änderung) und MQTT-Updates im UI-State während blockiertem REST-Abruf. Etappe-F-Abschlusslauf: 191 Tests in 21 Suites, 0 Fehler, 0 übersprungen; `assembleDebug`/`lintDebug` erfolgreich (0 Errors, 10 bekannte Warnungen).
-- **Offen für Etappe G:** `NetworkCallback`/Netzwerkwechsel, Tokenwiderruf/-wechsel im Vordergrund, vertiefte Anlagenwechsel-/Prozessneustart-Fälle und echte Geräte-/Compose-Prüfung (kein Emulator/Gerät verfügbar).
+- **In Etappe G umgesetzt:** `NetworkCallback`/Netzwerkwechsel, Tokenwiderruf/-wechsel im Vordergrund, vertiefte Anlagenwechsel-/Prozessneustart-Fälle; echte Geräte-/Compose-Prüfung bleibt mangels Emulator/Gerät offen.
+
+## 11. Umsetzungsstand Neue Etappe G
+
+Lifecycle, Netzwerkwechsel und Fehlerfälle sind umgesetzt:
+
+- **Netzwerkwechsel:** `NetworkMonitor`/`AndroidNetworkMonitor` registrieren `ConnectivityManager.registerDefaultNetworkCallback` ausschließlich während einer aktiven Vordergrund-Sitzung und melden `AVAILABLE`/`LOST`; die normale Berechtigung `ACCESS_NETWORK_STATE` ist im Manifest ergänzt. Es gibt weiterhin keinen Service, keine Benachrichtigung und keine Hintergrundverbindung.
+- **Coordinator:** `ForegroundLiveCoordinator` reagiert auf Netzwerkereignisse nur bei aktiver Sitzung und nicht nach `stop()`/`AUTH_FAILED`/`UNAVAILABLE`: kontrollierter Neuaufbau mit Trennen, erneutem Auflösen, CONNECT, SUBSCRIBE und genau einem REST-Snapshot. Netzwerkverlust führt zu `RECONNECTING` mit `NETWORK_UNAVAILABLE` und begrenztem Backoff; Netzwerkrückkehr bricht die Wartezeit ab und verbindet sofort neu. Der Monitor wird bei `stop()` und bei nicht wiederholbaren Fehlern abgemeldet. Ein frischer Coordinator bleibt `IDLE` bis `start(siteId)`.
+- **Token:** `TokenSetupCoordinator` meldet erfolgreiches Speichern/Löschen an die App; `MeasurementRepository.onTokenChanged()` verwirft Benutzer-ID/Schichten/Stand, `InstallationCoordinator.onTokenChanged()` den Anlagen-Cache und `DashboardController.onTokenChanged()` stoppt die Sitzung und lädt neu. `ForegroundLiveCoordinator.onTokenChanged()` trennt die alte Sitzung und verbindet mit dem neuen Token. `AUTH_FAILED` bleibt ohne Retry und zeigt den klaren Token-Hinweis.
+- **Anlagenwechsel:** `DashboardController` stoppt die alte Sitzung vor dem Start der neuen; `MeasurementRepository` verwirft den sichtbaren Stand der alten Anlage und ignoriert alte Live-Updates; verspätete MQTT-Callbacks werden per Generationenzähler verworfen.
+- **Status/UI:** Bei `RECONNECTING` mit Netzwerk-/Timeout-/Broker-/TLS-Fehler erscheint „Keine Netzwerkverbindung. Wiederverbindung läuft automatisch.“; der Auth-Hinweis nennt ungültigen/abgelaufenen/widerrufenen Token und die Tokenverwaltung.
+- **Tests:** Erweiterte `ForegroundLiveCoordinatorTest`, `DashboardControllerTest`, `TokenSetupCoordinatorTest` und `ManifestAndBackupRulesTest`. Etappe-G-Abschlusslauf: 201 Tests in 21 Suites, 0 Fehler, 0 übersprungen; `assembleDebug`/`lintDebug` erfolgreich (0 Errors, 10 bekannte Warnungen). Echte Geräteprüfung von `NetworkCallback`, WLAN-/Mobilfunk-Wechsel, Prozessneustart und Compose-Darstellung steht mangels Emulator/Gerät aus; das echte Token und die echte Anlage wurden nicht verwendet.

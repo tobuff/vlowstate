@@ -5,6 +5,7 @@ package io.github.tobuff.vlowstate
 
 import io.github.tobuff.vlowstate.data.token.SharedPreferencesTokenStorage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -40,7 +41,23 @@ class ManifestAndBackupRulesTest {
             .findAll(manifest)
             .map { it.groupValues[1] }
             .toList()
-        assertEquals(listOf("android.permission.INTERNET"), permissions)
+        assertEquals(
+            listOf(
+                "android.permission.INTERNET",
+                "android.permission.ACCESS_NETWORK_STATE",
+            ),
+            permissions,
+        )
+    }
+
+    @Test
+    fun manifest_declaresNoServiceOrForegroundServicePermission() {
+        val manifest = projectFile("src/main/AndroidManifest.xml").readText()
+
+        assertFalse(manifest.contains("<service"))
+        assertFalse(manifest.contains("FOREGROUND_SERVICE"))
+        assertFalse(manifest.contains("POST_NOTIFICATIONS"))
+        assertFalse(manifest.contains("WAKE_LOCK"))
     }
 
     @Test

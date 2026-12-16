@@ -115,6 +115,28 @@ class ForegroundLiveCoordinatorTest {
         }
     }
 
+    private class FakeNetworkMonitor : NetworkMonitor {
+        val startCount = AtomicInteger(0)
+        val stopCount = AtomicInteger(0)
+
+        @Volatile
+        var listener: ((NetworkStatusEvent) -> Unit)? = null
+
+        override fun start(listener: (NetworkStatusEvent) -> Unit) {
+            startCount.incrementAndGet()
+            this.listener = listener
+        }
+
+        override fun stop() {
+            stopCount.incrementAndGet()
+            listener = null
+        }
+
+        fun emit(event: NetworkStatusEvent) {
+            listener?.invoke(event)
+        }
+    }
+
     private class Fixture(
         val tokenRepository: TokenRepository,
         fixedNow: Long,
@@ -122,6 +144,7 @@ class ForegroundLiveCoordinatorTest {
         val resolver: FakeResolver = FakeResolver(),
         val transport: FakeTransport = FakeTransport(),
         val snapshot: FakeSnapshotRefresher = FakeSnapshotRefresher(),
+        val networkMonitor: FakeNetworkMonitor = FakeNetworkMonitor(),
     ) {
         val delays = CopyOnWriteArrayList<Long>()
         val updateSites = CopyOnWriteArrayList<Long>()
@@ -147,6 +170,7 @@ class ForegroundLiveCoordinatorTest {
                 updateSites.add(siteId)
                 updates.add(update)
             },
+            networkMonitor = networkMonitor,
             scope = scope,
         )
     }
@@ -485,6 +509,139 @@ class ForegroundLiveCoordinatorTest {
             "N/portal-xyz/system/0/Dc/Battery/Soc",
             fixture.updates[0].topic,
         )
+    }
+
+    @Test
+    fun freshCoordinatorIsIdleAndDoesNotConnectBeforeStart() = withFixture { fixture ->
+        assertEquals(LiveConnectionStatus.IDLE, fixture.coordinator.state.value.status)
+        assertTrue(fixture.transport.connectConfigs.isEmpty())
+        assertTrue(fixture.resolver.calls.isEmpty())
+        assertEquals(0, fixture.networkMonitor.startCount.get())
+
+        fixture.coordinator.start(101L)
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        assertEquals(1, fixture.networkMonitor.startCount.get())
+        assertEquals(1, fixture.transport.connectConfigs.size)
+
+        fixture.coordinator.stop()
+        assertEquals(1, fixture.networkMonitor.stopCount.get())
+        assertEquals(LiveConnectionStatus.IDLE, fixture.coordinator.state.value.status)
+    }
+
+    @Test
+    fun networkSwitchTriggersControlledReconnectWithResubscribeAndSnapshot() = withFixture { fixture ->
+        fixture.coordinator.start(101L)
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        val oldListener = fixture.transport.listener
+        assertEquals(listOf(101L), fixture.snapshot.sites.toList())
+
+        fixture.networkMonitor.emit(NetworkStatusEvent.AVAILABLE)
+        fixture.coordinator.awaitState {
+            it.status == LiveConnectionStatus.LIVE &&
+                fixture.snapshot.sites.size == 2
+        }
+        assertEquals(2, fixture.transport.subscribeCalls.size)
+        assertEquals(listOf(101L, 101L), fixture.snapshot.sites.toList())
+        assertTrue(fixture.transport.disconnectCount.get() >= 1)
+        assertEquals(1, fixture.networkMonitor.startCount.get())
+
+        oldListener?.onMessage(
+            "N/$portalId/system/0/Dc/Battery/Soc",
+            """{"value":5}""".toByteArray(),
+        )
+        assertTrue(fixture.updates.isEmpty())
+    }
+
+    @Test
+    fun networkLossShowsReconnectingAndNetworkReturnReconnectsImmediately() = withFixture { fixture ->
+        fixture.coordinator.start(101L)
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        fixture.delayGate = CompletableDeferred()
+        fixture.resolver.provider = { _, _ ->
+            VrmLiveConnectionResolution.Failure(LiveConnectionError.NETWORK_UNAVAILABLE)
+        }
+
+        fixture.networkMonitor.emit(NetworkStatusEvent.LOST)
+        val reconnecting = fixture.coordinator.awaitState {
+            it.status == LiveConnectionStatus.RECONNECTING
+        }
+        assertEquals(LiveConnectionError.NETWORK_UNAVAILABLE, reconnecting.error)
+        assertEquals(1, reconnecting.attempt)
+        assertEquals(listOf(1000L), fixture.delays.toList())
+        assertEquals(1, fixture.transport.connectConfigs.size)
+
+        fixture.resolver.provider = { siteId, token ->
+            VrmLiveConnectionResolution.Success(
+                ResolvedLiveConnection(
+                    siteId = siteId,
+                    host = "mqtt.example.invalid",
+                    portalId = portalId,
+                    username = "user@example.invalid",
+                    token = token,
+                ),
+            )
+        }
+        fixture.networkMonitor.emit(NetworkStatusEvent.AVAILABLE)
+        fixture.coordinator.awaitState {
+            it.status == LiveConnectionStatus.LIVE &&
+                fixture.snapshot.sites.size == 2
+        }
+        assertEquals(listOf(1000L), fixture.delays.toList())
+        assertEquals(2, fixture.transport.subscribeCalls.size)
+        assertEquals(listOf(101L, 101L), fixture.snapshot.sites.toList())
+    }
+
+    @Test
+    fun networkEventsDoNotReconnectAfterStopOrAuthFailure() = withFixture { fixture ->
+        fixture.coordinator.start(101L)
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        fixture.coordinator.stop()
+        val connectsAfterStop = fixture.transport.connectConfigs.size
+        fixture.networkMonitor.emit(NetworkStatusEvent.AVAILABLE)
+        fixture.networkMonitor.emit(NetworkStatusEvent.LOST)
+        yield()
+        assertEquals(connectsAfterStop, fixture.transport.connectConfigs.size)
+        assertTrue(fixture.networkMonitor.stopCount.get() >= 1)
+
+        fixture.transport.connectResults.add(
+            VrmMqttTransportResult.Failure(VrmMqttTransportError.AUTHENTICATION_FAILED),
+        )
+        fixture.coordinator.start(101L)
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.AUTH_FAILED }
+        val connectsAfterAuth = fixture.transport.connectConfigs.size
+        val startsAfterAuth = fixture.networkMonitor.startCount.get()
+        fixture.networkMonitor.emit(NetworkStatusEvent.AVAILABLE)
+        yield()
+        assertEquals(connectsAfterAuth, fixture.transport.connectConfigs.size)
+        assertEquals(startsAfterAuth, fixture.networkMonitor.startCount.get())
+        assertTrue(fixture.networkMonitor.stopCount.get() >= 2)
+    }
+
+    @Test
+    fun tokenChangeAfterAuthFailureReconnectsWithNewToken() = withFixture { fixture ->
+        fixture.transport.connectResults.add(
+            VrmMqttTransportResult.Failure(VrmMqttTransportError.AUTHENTICATION_FAILED),
+        )
+        fixture.coordinator.start(101L)
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.AUTH_FAILED }
+        assertTrue(fixture.tokenRepository.saveToken(token2))
+
+        fixture.coordinator.onTokenChanged()
+        fixture.coordinator.awaitState {
+            it.status == LiveConnectionStatus.LIVE &&
+                fixture.snapshot.sites.size == 1
+        }
+        assertEquals(
+            listOf(101L to token1, 101L to token2),
+            fixture.resolver.calls.toList(),
+        )
+        assertEquals(
+            "Token $token2",
+            fixture.transport.connectConfigs[1].credentials.passwordCopy().concatToString(),
+        )
+        assertEquals(1, fixture.transport.subscribeCalls.size)
+        assertEquals(listOf(101L), fixture.snapshot.sites.toList())
+        assertTrue(fixture.networkMonitor.startCount.get() >= 2)
     }
 
     @Test
