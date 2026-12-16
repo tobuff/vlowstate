@@ -53,6 +53,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.paho.mqttv3)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

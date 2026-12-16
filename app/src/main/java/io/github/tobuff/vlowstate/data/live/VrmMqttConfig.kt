@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 tobuff
+
+package io.github.tobuff.vlowstate.data.live
+
+import java.security.SecureRandom
+import java.util.Locale
+
+/**
+ * Zentrale, unveränderliche Konfiguration der Cloud-MQTT-Verbindung.
+ *
+ * Der Broker-Hostname wird ausschließlich dynamisch aus der
+ * VRM-Installationsantwort (`mqtt_host`) übernommen. Hier stehen nur
+ * Protokoll-/Sicherheitskonstanten und die aus Etappe B belegten
+ * installationsbezogenen Topic-Filter.
+ */
+object VrmMqttConfig {
+    const val MQTT_SCHEME: String = "ssl"
+    const val MQTT_PORT: Int = 8883
+    const val PROTOCOL_KEEP_ALIVE_SECONDS: Int = 30
+    const val CONNECT_TIMEOUT_SECONDS: Int = 10
+    const val DISCONNECT_QUIESCE_TIMEOUT_MILLIS: Long = 0L
+    const val DISCONNECT_TIMEOUT_MILLIS: Long = 1000L
+    const val MQTT_QOS: Int = 0
+
+    const val BACKOFF_INITIAL_MILLIS: Long = 1000L
+    const val BACKOFF_FACTOR: Double = 2.0
+    const val BACKOFF_MAX_MILLIS: Long = 60_000L
+    const val BACKOFF_JITTER_FRACTION: Double = 0.2
+
+    const val MQTT_PASSWORD_PREFIX: String = "Token "
+
+    private val brokerHostRegex = Regex("^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
+    private val portalIdRegex = Regex("^[A-Za-z0-9._-]+$")
+    private val clientIdRegex = Regex("^[A-Za-z0-9._-]{1,64}$")
+
+    fun isValidBrokerHost(host: String): Boolean =
+        host.length in 1..253 &&
+            brokerHostRegex.matches(host) &&
+            !host.contains("..")
+
+    fun isValidPortalId(portalId: String): Boolean =
+        portalId.length in 1..128 && portalIdRegex.matches(portalId)
+
+    fun isValidClientId(clientId: String): Boolean = clientIdRegex.matches(clientId)
+
+    fun brokerUri(host: String, port: Int = MQTT_PORT): String {
+        require(isValidBrokerHost(host)) { "Ungültiger Broker-Hostname" }
+        require(port in 1..65535) { "Ungültiger Broker-Port" }
+        return "$MQTT_SCHEME://$host:$port"
+    }
+
+    /**
+     * Erlaubte Abonnements: ausschließlich `N/<portal-id>/...` der aktiven
+     * Installation. Kein `#`, kein `N/#`, kein `W/`-, kein `R/`-Topic.
+     * `+` steht nur an den aus Etappe B belegten dynamischen Gerätepositionen.
+     */
+    fun topicFiltersForPortal(portalId: String): List<String> {
+        require(isValidPortalId(portalId)) { "Ungültige Portal-ID" }
+        return listOf(
+            "N/$portalId/system/0/Dc/Battery/Soc",
+            "N/$portalId/pvinverter/+/Ac/Power",
+            "N/$portalId/system/0/Dc/Pv/Power",
+            "N/$portalId/system/0/Ac/Consumption/+/Power",
+            "N/$portalId/grid/+/Ac/Power",
+            "N/$portalId/system/0/Ac/Grid/+/Power",
+        )
+    }
+
+    fun isAllowedTopicFilterForPortal(filter: String, portalId: String): Boolean {
+        if (!isValidPortalId(portalId)) return false
+        return filter in topicFiltersForPortal(portalId)
+    }
+
+    fun newClientId(siteId: Long, secureRandom: SecureRandom = SecureRandom()): String {
+        require(siteId > 0L) { "Ungültige Anlagen-ID" }
+        val bytes = ByteArray(4)
+        secureRandom.nextBytes(bytes)
+        val suffix = bytes.joinToString("") { byte ->
+            String.format(Locale.ROOT, "%02x", byte.toInt() and 0xFF)
+        }
+        return "vlowstate-$siteId-$suffix"
+    }
+}

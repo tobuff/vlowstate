@@ -46,7 +46,11 @@ sealed interface VrmApiError {
 data class VrmUser(
     val id: Long,
     val accessLevel: Int? = null,
-)
+    val email: String? = null,
+) {
+    override fun toString(): String =
+        "VrmUser(id=$id, accessLevel=$accessLevel, email=[redacted])"
+}
 
 @Serializable
 data class VrmExtendedAttribute(
@@ -64,6 +68,8 @@ data class VrmInstallation(
     @SerialName("last_timestamp") val lastTimestamp: Long? = null,
     val hasMains: Int? = null,
     val hasGenerator: Int? = null,
+    val identifier: String? = null,
+    @SerialName("mqtt_host") val mqttHost: String? = null,
     val extended: List<VrmExtendedAttribute>? = null,
 )
 

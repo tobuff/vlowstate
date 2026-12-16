@@ -1,6 +1,6 @@
 # ADR-001: Live-Messwerte über Victron Cloud MQTT
 
-**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026)
+**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026); Umsetzung des isolierten Clients in Neuer Etappe D (16. Dezember 2026)
 
 **Gültig für:** Etappen D–I der Anweisung „Live-MQTT“
 
@@ -192,3 +192,7 @@ Wegen des nicht möglichen `Monitor Only`-Tests in Etappe B wird **kein** `R/<po
 - **Datenpunkte:** Verbrauchssumme aus Phasen, dynamische PV-/Meter-Instanzen und mehrere Quellen sind in Etappe E zu plausibilisieren; PV war im Referenztest 0 W (Nacht/keine Erzeugung), ein Nicht-null-Tageswert ist noch zu beobachten.
 - **Bibliothekswartung:** Paho 1.2.5 ist stabil, aber alt; der Adapter bleibt klein und austauschbar. Sicherheits-/Wartungslage wird in Etappe I erneut geprüft.
 - **Keine Geräte-/Emulatorprüfung:** In dieser Entwicklungsumgebung stehen kein Emulator/KVM und kein Android-Gerät zur Verfügung; sichtbare UI, Android-Keystore, echte TLS-/Netzwerkwechsel und Hintergrundverhalten müssen manuell auf einem Gerät geprüft werden.
+
+## 8. Umsetzungsstand Neue Etappe D
+
+Der isolierte Client ist im Paket `data.live` umgesetzt: `VrmMqttConfig`, `LiveBackoff`, `VrmMqttTls` (Ressource `res/raw/venus_ca.crt`), `VrmMqttTransport`/`VrmMqttConnectionConfig`/`VrmMqttCredentials`, `PahoVrmMqttTransport` (Paho 1.2.5, MQTT 3.1.1, QoS 0, Clean Session, kein Auto-Reconnect), `VrmNotificationTopicParser`, `VrmNotificationTranslator`, `VrmRestLiveConnectionResolver` und `ForegroundLiveCoordinator`. Die öffentliche Transport-API enthält keine Publish- und keine GX-Keep-alive-Methode; `foregroundLiveCoordinator` ist als app-weite Instanz in `VlowstateApplication` vorhanden, aber noch nicht an UI-Lifecycle oder Repository-Live-Eingang angeschlossen (Etappen E–G). Der REST-Snapshot wird über den bestehenden `MeasurementRepository.refresh(siteId)`-Pfad angestoßen. Details und Testumfang stehen in `docs/technische-entscheidungen.md`.

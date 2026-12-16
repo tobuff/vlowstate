@@ -84,8 +84,10 @@ class VrmApiClientTest {
         val user = (result as VrmApiResult.Success).value
         assertEquals(123456L, user.id)
         assertEquals(1, user.accessLevel)
+        assertEquals("beispiel@example.invalid", user.email)
         assertFalse(result.toString().contains(fakeToken))
         assertFalse(user.toString().contains(fakeToken))
+        assertFalse(user.toString().contains("beispiel@example.invalid"))
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
@@ -283,6 +285,8 @@ class VrmApiClientTest {
                           "accessLevel": 1,
                           "timezone": "Europe/Berlin",
                           "hasMains": 1,
+                          "identifier": "portal-abc",
+                          "mqtt_host": "mqtt.example.invalid",
                           "extended": [{"code": "bs", "rawValue": "55"}]
                         },
                         {
@@ -305,6 +309,8 @@ class VrmApiClientTest {
         assertEquals(101L, installations[0].idSite)
         assertEquals("Anlage A", installations[0].name)
         assertEquals(1, installations[0].accessLevel)
+        assertEquals("portal-abc", installations[0].identifier)
+        assertEquals("mqtt.example.invalid", installations[0].mqttHost)
         assertEquals(1, installations[0].extended?.size)
         assertEquals("bs", installations[0].extended?.first()?.code)
         assertEquals(202L, installations[1].idSite)

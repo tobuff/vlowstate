@@ -7,6 +7,12 @@ import android.app.Application
 import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
 import io.github.tobuff.vlowstate.data.installations.InstallationSelectionStorage
 import io.github.tobuff.vlowstate.data.installations.SharedPreferencesInstallationSelectionStorage
+import io.github.tobuff.vlowstate.data.live.ForegroundLiveCoordinator
+import io.github.tobuff.vlowstate.data.live.LiveSnapshotRefresher
+import io.github.tobuff.vlowstate.data.live.PahoVrmMqttTransport
+import io.github.tobuff.vlowstate.data.live.VrmMqttTls
+import io.github.tobuff.vlowstate.data.live.VrmRestLiveConnectionResolver
+import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadResult
 import io.github.tobuff.vlowstate.data.measurements.MeasurementRepository
 import io.github.tobuff.vlowstate.data.measurements.SharedPreferencesMeasurementCacheStorage
 import io.github.tobuff.vlowstate.data.token.KeystoreTokenCipher
@@ -47,6 +53,23 @@ class VlowstateApplication : Application() {
             tokenRepository = tokenRepository,
             selectionStorage = selectionStorage,
             cacheStorage = SharedPreferencesMeasurementCacheStorage(applicationContext),
+        )
+    }
+
+    /**
+     * App-weite Vordergrund-MQTT-Sitzung. Sie wird erst in Etappe F/G an den
+     * sichtbaren Lifecycle angeschlossen; die Live-Updates werden in Etappe E
+     * an das MeasurementRepository angebunden.
+     */
+    val foregroundLiveCoordinator: ForegroundLiveCoordinator by lazy {
+        ForegroundLiveCoordinator(
+            tokenRepository = tokenRepository,
+            resolver = VrmRestLiveConnectionResolver(),
+            transport = PahoVrmMqttTransport(),
+            snapshotRefresher = LiveSnapshotRefresher { siteId ->
+                measurementRepository.refresh(siteId) is MeasurementLoadResult.Success
+            },
+            sslSocketFactory = VrmMqttTls.createSocketFactoryFromResource(applicationContext),
         )
     }
 }
