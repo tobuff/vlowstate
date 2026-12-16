@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,7 +72,10 @@ fun interface LiveSnapshotRefresher {
  *   angestoßen (Initial-Snapshot bzw. Re-Sync nach Reconnect).
  * - Reconnect mit begrenztem Backoff/Jitter; bei Authentifizierungsfehlern
  *   oder ungültigem/fehlendem Token keine Endlos-Retries.
- * - Kein GX-`R/keepalive`, kein `W/`-Topic, keine Publish-Operation.
+ * - Nur bei aktiver Vordergrund-Sitzung wird der eng begrenzte, strikt
+ *   lesende GX-Keepalive (`R/<portal-id>/keepalive`) genutzt: initial leer,
+ *   danach alle 30 s mit `suppress-republish`. Kein `W/`-Topic, keine
+ *   Steuerung und keine generische Publish-Operation.
  */
 class ForegroundLiveCoordinator(
     private val tokenRepository: TokenRepository,
@@ -85,10 +89,16 @@ class ForegroundLiveCoordinator(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val clientIdFactory: (Long) -> String = { siteId -> VrmMqttConfig.newClientId(siteId) },
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
+    private val keepAliveIntervalMillis: Long = VrmMqttConfig.KEEPALIVE_INTERVAL_MILLIS,
+    private val keepAliveWait: suspend (Long) -> Unit = { delay(it) },
     private val onLiveUpdate: (siteId: Long, update: LiveMeasurementUpdate) -> Unit = { _, _ -> },
     private val networkMonitor: NetworkMonitor? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : LiveSession {
+    init {
+        require(keepAliveIntervalMillis > 0L) { "Keepalive-Intervall muss positiv sein" }
+    }
+
     private val controlMutex = Mutex()
 
     private val _state = MutableStateFlow(LiveConnectionState())
@@ -288,11 +298,11 @@ class ForegroundLiveCoordinator(
                 attempt = attempt,
             )
 
-            val lost = CompletableDeferred<VrmMqttTransportError>()
+            val lost = CompletableDeferred<LiveConnectionError>()
             val listener = object : VrmMqttTransportListener {
                 override fun onConnectionLost(error: VrmMqttTransportError) {
                     if (generation == sessionGeneration) {
-                        lost.complete(error)
+                        lost.complete(error.toLiveConnectionError())
                     }
                 }
 
@@ -406,6 +416,40 @@ class ForegroundLiveCoordinator(
                 attempt = 0,
             )
 
+            // Der GX veröffentlicht Wertänderungen nur, solange er durch
+            // einen Keepalive-Read-Request "alive" ist. Initial leer weckt
+            // ihn; danach hält der 30-Sekunden-Takt ihn mit suppress-republish
+            // aktiv, ohne alle Topics neu zu senden.
+            val initialKeepAliveError = sendKeepAlive(
+                portalId = connection.portalId,
+                suppressRepublish = false,
+            )
+            if (generation != sessionGeneration) return
+            if (initialKeepAliveError != null) {
+                runCatching { transport.disconnect() }
+                if (generation != sessionGeneration) return
+                if (initialKeepAliveError.isAuthFailure()) {
+                    failNonRetryable(
+                        siteId,
+                        LiveConnectionStatus.AUTH_FAILED,
+                        initialKeepAliveError,
+                        sessionGeneration,
+                    )
+                    return
+                }
+                if (initialKeepAliveError == LiveConnectionError.CONFIGURATION) {
+                    failNonRetryable(
+                        siteId,
+                        LiveConnectionStatus.UNAVAILABLE,
+                        initialKeepAliveError,
+                        sessionGeneration,
+                    )
+                    return
+                }
+                attempt = scheduleRetry(siteId, initialKeepAliveError, attempt, sessionGeneration)
+                continue
+            }
+
             try {
                 snapshotRefresher.refresh(siteId)
             } catch (e: CancellationException) {
@@ -416,16 +460,53 @@ class ForegroundLiveCoordinator(
             }
             if (generation != sessionGeneration) return
 
-            val lossError = lost.await()
+            val lossError = coroutineScope {
+                val keepAliveJob = launch {
+                    while (currentCoroutineContext().isActive && generation == sessionGeneration) {
+                        keepAliveWait(keepAliveIntervalMillis)
+                        if (generation != sessionGeneration) break
+                        val keepAliveError = sendKeepAlive(
+                            portalId = connection.portalId,
+                            suppressRepublish = true,
+                        )
+                        if (keepAliveError != null) {
+                            runCatching { transport.disconnect() }
+                            lost.complete(keepAliveError)
+                            break
+                        }
+                    }
+                }
+                try {
+                    lost.await()
+                } finally {
+                    keepAliveJob.cancel()
+                }
+            }
             runCatching { transport.disconnect() }
             if (generation != sessionGeneration) return
             attempt = scheduleRetry(
                 siteId,
-                lossError.toLiveConnectionError(),
+                lossError,
                 attempt = 0,
                 sessionGeneration = sessionGeneration,
             )
         }
+    }
+
+    private suspend fun sendKeepAlive(
+        portalId: String,
+        suppressRepublish: Boolean,
+    ): LiveConnectionError? {
+        val result = try {
+            transport.requestKeepAlive(portalId, suppressRepublish)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            VrmMqttTransportResult.Failure(VrmMqttTransportError.UNKNOWN)
+        }
+        return (result as? VrmMqttTransportResult.Failure)
+            ?.error
+            ?.toLiveConnectionError()
     }
 
     private suspend fun safeResolve(

@@ -1,6 +1,6 @@
 # ADR-001: Live-Messwerte über Victron Cloud MQTT
 
-**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026); Umsetzung des isolierten Clients in Neuer Etappe D, der Repository-Integration in Neuer Etappe E, der UI-/Vordergrund-Anbindung in Neuer Etappe F, von Lifecycle/Netzwerkwechsel/Fehlerfällen in Neuer Etappe G und der Regression bestehender REST-/Widget-Grundlagen in Neuer Etappe H (16. Dezember 2026)
+**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026); Umsetzung des isolierten Clients in Neuer Etappe D, der Repository-Integration in Neuer Etappe E, der UI-/Vordergrund-Anbindung in Neuer Etappe F, von Lifecycle/Netzwerkwechsel/Fehlerfällen in Neuer Etappe G, der Regression bestehender REST-/Widget-Grundlagen in Neuer Etappe H und der ausdrücklich freigegebenen read-only GX-Keepalive-Nachbesserung (16. Dezember 2026)
 
 **Gültig für:** Etappen D–I der Anweisung „Live-MQTT“
 
@@ -16,7 +16,7 @@ In **Neue Etappe B** wurde die Verbindung außerhalb der App nachgewiesen (Zugan
 - TLS 1.3, Hostname- und Zertifikatsprüfung aktiv. Die Kette wird von System-CAs abgelehnt und von der offiziellen `venus-ca.crt` aus `victronenergy/dbus-flashmq` verifiziert.
 - Authentifizierung mit VRM-E-Mail als Username und `Token <ACCESS_TOKEN>` als Passwort: `CONNACK rc=0`; Abo nur auf `N/<portal-id>/...` (ohne globale Wildcards, ohne `W/`-Topics).
 - Keine retained Messages (0 Nachrichten nach Abo, bis Keep-alive ausgelöst wurde).
-- `R/<portal-id>/keepalive` wurde mit dem **Owner-/Vollzugriffstoken** akzeptiert; `full_publish_completed`-Echo (Venus OS ≥ 3.50) funktionierte. Ein `Monitor Only`-Test war mit dem vorhandenen Token nicht möglich. Deshalb wird **kein GX-`R/keepalive` in der App** implementiert; der Initial-Snapshot kommt über REST.
+- `R/<portal-id>/keepalive` wurde mit dem **Owner-/Vollzugriffstoken** akzeptiert; `full_publish_completed`-Echo (Venus OS ≥ 3.50) funktionierte. Ein `Monitor Only`-Test war mit dem vorhandenen Token nicht möglich. Ursprünglich wurde deshalb kein GX-`R/keepalive` in der App implementiert. Da `dbus-flashmq` ohne Keepalive keine laufenden Wertänderungen veröffentlicht, hat der Auftraggeber am 16. Dezember 2026 einen eng begrenzten, strikt lesenden Keepalive-Request ausdrücklich freigegeben (siehe Abschnitte 4.5 und 13); der Initial-Snapshot kommt weiterhin über REST.
 - Live-Änderungen trafen im Sekundenbereich ein (Netzleistung ca. 1 s, Verbrauch ca. 1–3 s); MQTT-Payloads enthalten keinen Messzeitstempel.
 
 ## 2. Entscheidung
@@ -37,7 +37,7 @@ In **Neue Etappe B** wurde die Verbindung außerhalb der App nachgewiesen (Zugan
 
 ### 2.2 Neue, getrennte Schichten (Paket `data.live`)
 
-1. **`VrmMqttTransport`** – dünner Adapter um die MQTT-Bibliothek. Kapselt TLS-Verbindung, Authentifizierung, CONNECT/SUBSCRIBE/DISCONNECT und eingehende Roh-Nachrichten. Öffentliche API nur typisiert und eng begrenzt (z. B. `connect(...)`, `subscribeToInstallation(portalId, topicFilters)`, `disconnect()`; keine generische Methode `publish(topic, payload)`). Kein `W/`- oder `R/`-Support. Ein optionales `sendKeepAlive(...)` wird in Etappe D **nicht** implementiert, weil die `Monitor-Only`-Berechtigung dafür nicht nachgewiesen ist.
+1. **`VrmMqttTransport`** – dünner Adapter um die MQTT-Bibliothek. Kapselt TLS-Verbindung, Authentifizierung, CONNECT/SUBSCRIBE/DISCONNECT und eingehende Roh-Nachrichten. Öffentliche API nur typisiert und eng begrenzt (`connect(...)`, `subscribeToInstallation(portalId, topicFilters)`, `requestKeepAlive(portalId, suppressRepublish)`, `disconnect()`; keine generische Methode `publish(topic, payload)`). Kein `W/`-Support und keine beliebigen `R/`-Topics; der freigegebene Keepalive sendet ausschließlich `R/<portal-id>/keepalive`. In Etappe D wurde die Operation noch nicht implementiert; sie folgte nach ausdrücklicher Freigabe in der Nachbesserung nach Etappe H (Abschnitt 13).
 2. **`VrmNotificationTopicParser`** – parst und validiert `N/<portal-id>/<service-type>/<device-instance>/<D-Bus-path>` gegen die aktuell gewählte Portal-ID und die erlaubten Topic-Muster. Ignoriert fremde Portal-IDs, unbekannte Pfade, `W/`- und `R/`-Topics und malformed Topics. Akzeptiert nur `N/`-Notifications der aktiven Anlage.
 3. **`VrmNotificationTranslator`** – reine Normalisierung von Topic + JSON-Payload + lokaler Empfangszeit in `LiveMeasurementUpdate(dataPoint, value, unit, status, topic, receivedAt)`:
    - JSON-Objekt mit `value`; Zahl (auch `0.0`) gültig;
@@ -120,7 +120,7 @@ keine Abhängigkeit von MQTT; kein MQTT im Hintergrund
 
 1. Beim Öffnen der Live-Ansicht wird zuerst der vorhandene Cache-Stand angezeigt.
 2. `MeasurementRepository` lädt den aktuellen REST-Snapshot (`/users/me` bei Bedarf, `/users/{idUser}/installations?extended=1`). Daraus stammen Initialwerte, `mqtt_host`, `identifier` und (nur im Speicher) die E-Mail für den MQTT-Username.
-3. `ForegroundLiveCoordinator` startet die einzelne MQTT-Verbindung nur bei Vordergrund, gewählter Anlage und gültigem Token. Nach erfolgreichem CONNACK werden die erlaubten installationsbezogenen Filter abonniert.
+3. `ForegroundLiveCoordinator` startet die einzelne MQTT-Verbindung nur bei Vordergrund, gewählter Anlage und gültigem Token. Nach erfolgreichem CONNACK werden die erlaubten installationsbezogenen Filter abonniert. Anschließend aktiviert ein typisierter Read-Request auf `R/<portal-id>/keepalive` (initial leer, danach alle 30 s mit `suppress-republish`) den GX-„alive“-Zustand, damit laufende `N/`-Wertänderungen veröffentlicht werden.
 4. Nach jedem (Wieder-)Verbindungsaufbau wird genau ein REST-Snapshot angestoßen (nicht periodisch), damit keine retained Messages vorausgesetzt werden. Der REST-Snapshot wird nicht parallel in mehrfachen Schleifen ausgeführt (Single-Flight).
 5. Merge-Regel: Ein gültiger MQTT-Wert mit lokalem `receivedAt` ersetzt für denselben Datenpunkt einen älteren REST-Wert; ein REST-Snapshot überschreibt keinen MQTT-Wert, der nach Beginn dieses REST-Abrufs empfangen wurde (Vergleich über lokale Empfangs-/Abrufzeit). Unvollständige MQTT-Updates überschreiben keine vollständigen REST-Werte. Ein `null`/Geräteverschwinden entfernt nur die MQTT-Quelle; ohne verbleibende gültige Quelle wird der Punkt nicht verfügbar (kein `0`).
 6. Es gibt **keine** 3-Sekunden- oder 1-Sekunden-REST-Polling-Schleife mehr; die bisherige `AUTO_REFRESH_INTERVAL_MILLIS`-Schleife wird in Etappe F/G entfernt. Manueller Refresh bleibt als bewusster REST-Abruf erhalten; bei MQTT-Verbindungsverlust bleiben letzte Werte sichtbar, werden aber als nicht live/möglicherweise veraltet gekennzeichnet.
@@ -144,11 +144,16 @@ keine Abhängigkeit von MQTT; kein MQTT im Hintergrund
 
 ### 4.5 GX-Keep-alive
 
-Wegen des nicht möglichen `Monitor Only`-Tests in Etappe B wird **kein** `R/<portal-id>/keepalive` verwendet. Der initiale Datenbestand wird ausschließlich per REST geladen. Falls der Auftraggeber später einen `Monitor Only`-Nachweis mit separatem Lese-Token vorlegt, kann eine typisierte `sendKeepAlive`-Operation mit exakt dokumentiertem Payload (`suppress-republish`, Echo-Option) in einer eigenen freigegebenen Etappe ergänzt werden; bis dahin bleibt sie aus der API und Tests ausgeschlossen.
+`dbus-flashmq` veröffentlicht ohne Keepalive keine laufenden Wertänderungen („alive“ ist standardmäßig `false`; erst ein Read-Request auf `R/<portal-id>/keepalive` aktiviert es für 60 Sekunden). Nachdem die Live-Anzeige ohne diesen Request keine Änderungen erhielt, hat der Auftraggeber am 16. Dezember 2026 eine eng begrenzte, strikt lesende Keepalive-Operation ausdrücklich freigegeben und die `Monitor Only`-Vorbehaltsregel für genau diesen Request ersetzt.
+
+- Einziger zulässiger Publish ist der typisierte Read-Request `requestKeepAlive(portalId, suppressRepublish)` auf exakt `R/<portal-id>/keepalive`; keine generische `publish`-API, kein `W/`, keine Steuerung, keine weiteren `R/`-Topics.
+- Nach erfolgreichem CONNACK + SUBACK wird einmalig der leere Payload gesendet (weckt den GX und veröffentlicht den aktuellen Bestand); danach alle 30 s `{"keepalive-options":["suppress-republish"]}`.
+- Immer QoS 0, kein retained Flag. Der Keepalive läuft nur im Vordergrund, nur bei Status `LIVE` und nur innerhalb der aktiven Sitzung; bei `stop()`, Hintergrund, Disconnect, Anlagen-/Tokenwechsel oder nicht wiederholbaren Fehlern wird er beendet. Nach jedem Reconnect wird erneut initial leer gesendet.
+- Der REST-Snapshot bleibt der Initial-/Fallback-Datenweg. Bei Konten, für die der Broker `R/`-Requests nicht erlaubt, wird keine umfassendere Berechtigung verlangt; die App zeigt dann weiter den REST-Snapshot und den Verbindungsstatus. Ein realer Geräte-/`Monitor Only`-Test steht weiterhin aus.
 
 ## 5. Sicherheits- und Nur-Lese-Invarianten
 
-- Ausschließlich `N/<portal-id>/...` abonnieren; kein `W/`, kein `R/`-Publish, kein Steuerbefehl, keine generische Publish-API in UI-/ViewModel-Nähe.
+- Ausschließlich `N/<portal-id>/...` abonnieren; kein `W/`, kein Steuerbefehl, keine generische Publish-API in UI-/ViewModel-Nähe. Einziger Publish ist der typisierte, strikt lesende Keepalive-Request auf `R/<portal-id>/keepalive` (Abschnitt 4.5).
 - Zugangsdaten (Token, `Token <ACCESS_TOKEN>`, E-Mail, Auth-Header) werden niemals geloggt, in Exceptions abgebildet, in Dateien/Cache/SharedPreferences/Backups geschrieben oder in Berichte/Commits übernommen. E-Mail bleibt nur während der Sitzung im Speicher; kein VRM-Passwort, keine VRM-Passwortabfrage.
 - TLS strikt: `ssl://<mqtt_host>:8883`, `CERT_REQUIRED`, Hostnameprüfung an, CA ausschließlich aus geprüfter eingebundener `venus-ca.crt`; kein Trust-all, kein deaktivierter Hostname-Check, kein Klartext-MQTT.
 - Keine Foreground-Services, keine Benachrichtigungen, kein Hintergrund-Reconnect, keine Analytics/Tracking/Telemetrie.
@@ -187,7 +192,7 @@ Wegen des nicht möglichen `Monitor Only`-Tests in Etappe B wird **kein** `R/<po
 ## 7. Konsequenzen und offene Punkte
 
 - **TLS/Android-Risiko:** Die offizielle `venus-ca.crt` hat `Basic Constraints: CA:TRUE` ohne `critical`-Flag; Python 3.14 lehnt sie im Strict-Modus ab, OpenSSL akzeptiert sie. Ob Android/Conscrypt die Kette ohne Zusatzmaßnahmen akzeptiert, muss in Etappe D/I auf einem echten Gerät geprüft werden. Keine Umgehung der Zertifikats-/Hostnameprüfung; falls Android die CA ablehnt, wird die Ursache geklärt und eine strenge, dokumentierte Lösung mit dem Auftraggeber abgestimmt.
-- **`Monitor Only`/`R/keepalive`:** weiterhin nicht nachgewiesen; REST-Snapshot bleibt Standard. Ein späterer Test mit separatem Lese-Token ändert diese ADR nur nach eigener Freigabe.
+- **`Monitor Only`/`R/keepalive`:** Der Auftraggeber hat den read-only Keepalive am 16. Dezember 2026 ausdrücklich freigegeben. Ein realer Test mit `Monitor Only`-Berechtigung steht weiterhin aus; falls der Broker `R/`-Requests für solche Konten ablehnt, bleibt der REST-Snapshot als Fallback aktiv, ohne umfassendere Berechtigungen zu verlangen.
 - **MQTT-Zeitstempel:** Payloads liefern keinen Messzeitpunkt; die App speichert und kennzeichnet nur die lokale Empfangszeit. Keine Genauigkeitsversprechen.
 - **Datenpunkte:** Verbrauchssumme aus Phasen, dynamische PV-/Meter-Instanzen und mehrere Quellen sind in Etappe E zu plausibilisieren; PV war im Referenztest 0 W (Nacht/keine Erzeugung), ein Nicht-null-Tageswert ist noch zu beobachten.
 - **Bibliothekswartung:** Paho 1.2.5 ist stabil, aber alt; der Adapter bleibt klein und austauschbar. Sicherheits-/Wartungslage wird in Etappe I erneut geprüft.
@@ -195,7 +200,7 @@ Wegen des nicht möglichen `Monitor Only`-Tests in Etappe B wird **kein** `R/<po
 
 ## 8. Umsetzungsstand Neue Etappe D
 
-Der isolierte Client ist im Paket `data.live` umgesetzt: `VrmMqttConfig`, `LiveBackoff`, `VrmMqttTls` (Ressource `res/raw/venus_ca.crt`), `VrmMqttTransport`/`VrmMqttConnectionConfig`/`VrmMqttCredentials`, `PahoVrmMqttTransport` (Paho 1.2.5, MQTT 3.1.1, QoS 0, Clean Session, kein Auto-Reconnect), `VrmNotificationTopicParser`, `VrmNotificationTranslator`, `VrmRestLiveConnectionResolver` und `ForegroundLiveCoordinator`. Die öffentliche Transport-API enthält keine Publish- und keine GX-Keep-alive-Methode; `foregroundLiveCoordinator` ist als app-weite Instanz in `VlowstateApplication` vorhanden, aber noch nicht an UI-Lifecycle oder Repository-Live-Eingang angeschlossen (Etappen E–G). Der REST-Snapshot wird über den bestehenden `MeasurementRepository.refresh(siteId)`-Pfad angestoßen. Details und Testumfang stehen in `docs/technische-entscheidungen.md`.
+Der isolierte Client ist im Paket `data.live` umgesetzt: `VrmMqttConfig`, `LiveBackoff`, `VrmMqttTls` (Ressource `res/raw/venus_ca.crt`), `VrmMqttTransport`/`VrmMqttConnectionConfig`/`VrmMqttCredentials`, `PahoVrmMqttTransport` (Paho 1.2.5, MQTT 3.1.1, QoS 0, Clean Session, kein Auto-Reconnect), `VrmNotificationTopicParser`, `VrmNotificationTranslator`, `VrmRestLiveConnectionResolver` und `ForegroundLiveCoordinator`. In Etappe D enthielt die öffentliche Transport-API keine Publish- und keine GX-Keep-alive-Methode; der typisierte Keepalive folgte nach ausdrücklicher Freigabe in der Nachbesserung nach Etappe H (Abschnitt 13). `foregroundLiveCoordinator` ist als app-weite Instanz in `VlowstateApplication` vorhanden und seit Etappe F/G an UI-Lifecycle und Repository-Live-Eingang angeschlossen. Der REST-Snapshot wird über den bestehenden `MeasurementRepository.refresh(siteId)`-Pfad angestoßen. Details und Testumfang stehen in `docs/technische-entscheidungen.md`.
 
 ## 9. Umsetzungsstand Neue Etappe E
 
@@ -238,3 +243,12 @@ Die Regression der bisherigen REST-Funktionen ist geprüft und abgesichert:
 - **Kein Polling:** `DashboardScreen`, `DashboardController` und `MeasurementRepository` enthalten keinen Polling-Loop/kein `delay`/kein `while`/kein 3-Sekunden-Intervall; `RegressionGuardsTest` prüft das statisch zusammen mit der getrennten `/stats`-/MQTT-Grenze.
 - **Bestehende Funktionen:** Anlagenliste, historische `/stats`-Daten, Tokenverwaltung und Offline-Cache bleiben über die vorhandenen Tests unverändert grün. Es wurde keine Produktionslogik geändert; das echte Token und die echte Anlage wurden nicht verwendet.
 - Etappe-H-Abschlusslauf: 206 Tests in 22 Suites, 0 Fehler, 0 übersprungen; `assembleDebug` und `lintDebug` erfolgreich (0 Errors, 10 bekannte Warnungen). Offen bleiben Widgets/WorkManager (Etappen 11/12) sowie Geräte-/Launcher-Prüfungen mangels Emulator/Gerät.
+
+## 13. Umsetzungsstand Nachbesserung: read-only GX-Keepalive
+
+Nach der manuellen Live-Prüfung durch den Auftraggeber (keine sichtbaren Wertänderungen trotz verbundener Sitzung) wurde die Ursache in der offiziellen `dbus-flashmq`-Dokumentation und im Quellcode bestätigt: Ohne Keepalive bleibt `alive == false` und der GX veröffentlicht keine laufenden Wertänderungen. Die folgende Nachbesserung ist am 16. Dezember 2026 ausdrücklich durch den Auftraggeber freigegeben worden:
+
+- **Konfiguration/Transport:** `VrmMqttConfig` definiert `KEEPALIVE_INTERVAL_MILLIS = 30_000`, `keepAliveTopic(portalId) = R/<portal-id>/keepalive` (validierte Portal-ID) sowie die exakten Payloads leer und `{"keepalive-options":["suppress-republish"]}`. `VrmMqttTransport.requestKeepAlive(portalId, suppressRepublish)` ist die einzige Keepalive-Operation; `PahoVrmMqttTransport` sendet sie als QoS 0, nicht retained, über den verbundenen Client. Es gibt weiterhin keine generische Publish-API, kein `W/` und keine anderen `R/`-Topics.
+- **Sitzung:** `ForegroundLiveCoordinator` sendet nach CONNACK + SUBACK und Status `LIVE` einmalig den leeren Keepalive (weckt den GX), danach alle 30 s die `suppress-republish`-Variante. Der Takt läuft nur in der aktiven Vordergrund-Sitzung, wird bei `stop()`, Hintergrund, Disconnect, Anlagen-/Tokenwechsel und nicht wiederholbaren Fehlern beendet und beginnt nach jedem Reconnect erneut mit dem leeren Payload. Fehler beim initialen Keepalive nutzen denselben begrenzten Backoff wie andere transiente Fehler; Auth-/Konfigurationsfehler beenden die Schleife. Der REST-Snapshot bleibt unverändert der Initial-/Fallback-Pfad.
+- **Sicherheit:** Tests prüfen den exakten Topic-/Payload-Inhalt, QoS 0 und `retain = false` gegen den lokalen TLS-Testserver, die Begrenzung auf `requestKeepAlive` in `PahoVrmMqttTransport` (genau ein typisierter Publish, kein `W/`), die fehlende generische Publish-API, initiale/periodische Keepalives, Stopp mit der Sitzung, Backoff bei Initialfehler und frischen Initial-Keepalive nach Reconnect. `requestKeepAlive` wird nie als Notification verarbeitet. Keine Zugangsdaten in Logs oder Artefakten; das echte Token und die echte Anlage wurden nicht verwendet.
+- **Abschlusslauf:** 213 Tests in 22 Suites, 0 Fehler, 0 übersprungen; `assembleDebug` und `lintDebug` erfolgreich (0 Errors, 10 bekannte Warnungen). Offen bleibt der reale Geräte-/Broker-Test mit dem Auftraggeber-Token (zweite Bestätigung der Live-Anzeige) sowie das Verhalten bei `Monitor Only`; mangels Emulator/Gerät ist kein Laufzeittest möglich.

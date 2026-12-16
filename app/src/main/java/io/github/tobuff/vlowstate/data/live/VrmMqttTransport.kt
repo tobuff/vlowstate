@@ -71,9 +71,10 @@ interface VrmMqttTransportListener {
 
 /**
  * Eng begrenzte Transport-API. Es gibt bewusst weder eine generische
- * `publish(topic, payload)`-Methode noch Unterstützung für `W/`- oder
- * `R/`-Topics. Zulässig sind ausschließlich Verbinden, Abonnieren der
- * konkreten Installation und Trennen.
+ * `publish(topic, payload)`-Methode noch Unterstützung für `W/`-Topics oder
+ * beliebige `R/`-Topics. Zulässig sind ausschließlich Verbinden, Abonnieren
+ * der konkreten Installation, der eng begrenzte lesende GX-Keepalive-Request
+ * auf `R/<portal-id>/keepalive` und Trennen.
  */
 interface VrmMqttTransport {
     suspend fun connect(
@@ -84,6 +85,17 @@ interface VrmMqttTransport {
     suspend fun subscribeToInstallation(
         portalId: String,
         topicFilters: List<String>,
+    ): VrmMqttTransportResult
+
+    /**
+     * Typisierter Read-Request an den GX, damit dieser Wertänderungen
+     * veröffentlicht. Es wird immer genau `R/<portalId>/keepalive` mit leerem
+     * Payload (initial) oder der dokumentierten `suppress-republish`-Option
+     * gesendet, nie retained und nie QoS > 0.
+     */
+    suspend fun requestKeepAlive(
+        portalId: String,
+        suppressRepublish: Boolean,
     ): VrmMqttTransportResult
 
     suspend fun disconnect()

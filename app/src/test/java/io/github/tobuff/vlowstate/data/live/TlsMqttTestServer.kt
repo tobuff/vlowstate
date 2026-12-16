@@ -18,9 +18,10 @@ import javax.net.ssl.SSLSocket
 
 /**
  * Minimaler lokaler MQTT-3.1.1-Testserver über TLS. Er dient ausschließlich
- * Unit-Tests mit testlokalen Zertifikaten und akzeptiert nur CONNECT,
- * SUBSCRIBE, PINGREQ und DISCONNECT. Ein vom Client gesendetes PUBLISH wird
- * protokolliert, damit Tests nachweisen können, dass keines erfolgt.
+ * Unit-Tests mit testlokalen Zertifikaten und akzeptiert CONNECT, SUBSCRIBE,
+ * PINGREQ, DISCONNECT und clientseitige PUBLISH-Pakete. Client-Publishes
+ * werden vollständig protokolliert, damit Tests den typisierten Keepalive
+ * prüfen und unerwartete Publishes erkennen können.
  */
 class TlsMqttTestServer(
     serverKeystoreResource: String,
@@ -33,6 +34,13 @@ class TlsMqttTestServer(
         val keepAliveSeconds: Int,
         val cleanSession: Boolean,
         val protocolLevel: Int,
+    )
+
+    data class PublishedMessage(
+        val topic: String,
+        val payload: String,
+        val retain: Boolean,
+        val qos: Int,
     )
 
     private val serverSocket: SSLServerSocket
@@ -55,6 +63,9 @@ class TlsMqttTestServer(
         Collections.synchronizedList(mutableListOf())
 
     val publishedTopics: MutableList<String> =
+        Collections.synchronizedList(mutableListOf())
+
+    val publishedMessages: MutableList<PublishedMessage> =
         Collections.synchronizedList(mutableListOf())
 
     val port: Int get() = serverSocket.localPort
@@ -154,7 +165,7 @@ class TlsMqttTestServer(
             val type = packet.first ushr 4
             when (type) {
                 PACKET_SUBSCRIBE -> handleSubscribe(packet.second, output)
-                PACKET_PUBLISH -> recordClientPublish(packet.second)
+                PACKET_PUBLISH -> recordClientPublish(packet.first, packet.second)
                 PACKET_PINGREQ -> {
                     output.write(byteArrayOf(0xD0.toByte(), 0x00))
                     output.flush()
@@ -192,11 +203,23 @@ class TlsMqttTestServer(
         output.flush()
     }
 
-    private fun recordClientPublish(payload: ByteArray) {
+    private fun recordClientPublish(firstByte: Int, payload: ByteArray) {
         if (payload.size < 2) return
         val topicLength = ((payload[0].toInt() and 0xFF) shl 8) or (payload[1].toInt() and 0xFF)
         if (2 + topicLength > payload.size) return
-        publishedTopics.add(String(payload, 2, topicLength, Charsets.UTF_8))
+        val topic = String(payload, 2, topicLength, Charsets.UTF_8)
+        publishedTopics.add(topic)
+        publishedMessages.add(
+            PublishedMessage(
+                topic = topic,
+                payload = String(
+                    payload.copyOfRange(2 + topicLength, payload.size),
+                    Charsets.UTF_8,
+                ),
+                retain = (firstByte and 0x01) != 0,
+                qos = (firstByte shr 1) and 0x03,
+            ),
+        )
     }
 
     private fun parseConnect(payload: ByteArray): ConnectInfo? {

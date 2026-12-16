@@ -197,6 +197,36 @@ class PahoVrmMqttTransport(
         }
     }
 
+    override suspend fun requestKeepAlive(
+        portalId: String,
+        suppressRepublish: Boolean,
+    ): VrmMqttTransportResult = withContext(ioDispatcher) {
+        if (!VrmMqttConfig.isValidPortalId(portalId)) {
+            return@withContext VrmMqttTransportResult.Failure(
+                VrmMqttTransportError.INVALID_CONFIGURATION,
+            )
+        }
+        val currentClient = synchronized(lock) {
+            if (!connected) null else client
+        } ?: return@withContext VrmMqttTransportResult.Failure(
+            VrmMqttTransportError.NOT_CONNECTED,
+        )
+        val topic = VrmMqttConfig.keepAliveTopic(portalId)
+        val payload = VrmMqttConfig.keepAlivePayload(suppressRepublish)
+        try {
+            val message = MqttMessage(payload.toByteArray(Charsets.UTF_8)).apply {
+                qos = VrmMqttConfig.MQTT_QOS
+                isRetained = false
+            }
+            currentClient.publish(topic, message)
+            VrmMqttTransportResult.Success
+        } catch (e: MqttException) {
+            VrmMqttTransportResult.Failure(mapError(e))
+        } catch (e: Exception) {
+            VrmMqttTransportResult.Failure(mapError(e))
+        }
+    }
+
     override suspend fun disconnect() = withContext(ioDispatcher) {
         val currentClient: MqttClient?
         synchronized(lock) {

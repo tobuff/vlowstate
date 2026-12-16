@@ -4,6 +4,7 @@
 package io.github.tobuff.vlowstate.data.live
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -44,7 +45,7 @@ class PahoVrmMqttTransportTest {
     private fun unusedPort(): Int = ServerSocket(0).use { it.localPort }
 
     @Test
-    fun connectSubscribeReceiveAndDisconnect_usesTlsAuthAndNoPublish() = runBlocking {
+    fun connectSubscribeReceiveAndDisconnect_usesTlsAuthAndNoImplicitPublish() = runBlocking {
         val server = TlsMqttTestServer("/tls/server-valid.p12")
         val transport = PahoVrmMqttTransport()
         val received = CompletableDeferred<Pair<String, ByteArray>>()
@@ -80,6 +81,61 @@ class PahoVrmMqttTransportTest {
 
             transport.disconnect()
             assertTrue(server.publishedTopics.isEmpty())
+            assertTrue(server.publishedMessages.isEmpty())
+        } finally {
+            runCatching { transport.disconnect() }
+            server.close()
+        }
+    }
+
+    @Test
+    fun requestKeepAliveSendsOnlyFixedReadTopicWithoutRetain() = runBlocking {
+        val server = TlsMqttTestServer("/tls/server-valid.p12")
+        val transport = PahoVrmMqttTransport()
+        try {
+            assertEquals(
+                VrmMqttTransportResult.Success,
+                transport.connect(config(server.port), object : VrmMqttTransportListener {
+                    override fun onConnectionLost(error: VrmMqttTransportError) = Unit
+                    override fun onMessage(topic: String, payload: ByteArray) = Unit
+                }),
+            )
+            assertEquals(
+                VrmMqttTransportResult.Success,
+                transport.requestKeepAlive(portalId, suppressRepublish = false),
+            )
+            assertEquals(
+                VrmMqttTransportResult.Success,
+                transport.requestKeepAlive(portalId, suppressRepublish = true),
+            )
+            assertEquals(
+                VrmMqttTransportResult.Failure(VrmMqttTransportError.INVALID_CONFIGURATION),
+                transport.requestKeepAlive("portal/#", suppressRepublish = false),
+            )
+            withTimeout(2000) {
+                while (server.publishedMessages.size < 2) delay(10)
+            }
+            val messages = server.publishedMessages.toList()
+            assertEquals(2, messages.size)
+            assertEquals("R/$portalId/keepalive", messages[0].topic)
+            assertEquals("", messages[0].payload)
+            assertFalse(messages[0].retain)
+            assertEquals(0, messages[0].qos)
+            assertEquals("R/$portalId/keepalive", messages[1].topic)
+            assertEquals(
+                """{"keepalive-options":["suppress-republish"]}""",
+                messages[1].payload,
+            )
+            assertFalse(messages[1].retain)
+            assertEquals(0, messages[1].qos)
+            assertTrue(messages.all { it.topic == "R/$portalId/keepalive" })
+            assertTrue(messages.none { it.topic.startsWith("W/") })
+
+            transport.disconnect()
+            assertEquals(
+                VrmMqttTransportResult.Failure(VrmMqttTransportError.NOT_CONNECTED),
+                transport.requestKeepAlive(portalId, suppressRepublish = false),
+            )
         } finally {
             runCatching { transport.disconnect() }
             server.close()
@@ -198,13 +254,16 @@ class PahoVrmMqttTransportTest {
     }
 
     @Test
-    fun transportApiHasNoPublishOrKeepAliveOperation() {
+    fun transportApiHasNoGenericPublishAndOnlyFixedKeepAliveOperation() {
         val transportMethods = VrmMqttTransport::class.java.methods
             .map { it.name.lowercase() }
         assertTrue(transportMethods.none { it.contains("publish") })
-        assertTrue(transportMethods.none { it.contains("keepalive") })
         assertTrue(transportMethods.none { it.contains("write") })
         assertTrue(transportMethods.none { it.contains("send") })
+        assertEquals(
+            1,
+            transportMethods.count { it == "requestkeepalive" },
+        )
 
         val pahoMethods = PahoVrmMqttTransport::class.java.declaredMethods
             .map { it.name.lowercase() }
@@ -213,7 +272,8 @@ class PahoVrmMqttTransportTest {
         val coordinatorMethods = ForegroundLiveCoordinator::class.java.methods
             .map { it.name.lowercase() }
         assertTrue(coordinatorMethods.none { it.contains("publish") })
-        assertTrue(coordinatorMethods.none { it.contains("keepalive") })
+        assertTrue(coordinatorMethods.none { it.contains("write") })
+        assertTrue(coordinatorMethods.none { it == "send" })
     }
 
     @Test

@@ -21,6 +21,32 @@ class VrmMqttConfigTest {
         assertEquals(60_000L, VrmMqttConfig.BACKOFF_MAX_MILLIS)
         assertEquals(0.2, VrmMqttConfig.BACKOFF_JITTER_FRACTION, 0.0)
         assertEquals("Token ", VrmMqttConfig.MQTT_PASSWORD_PREFIX)
+        assertEquals(30_000L, VrmMqttConfig.KEEPALIVE_INTERVAL_MILLIS)
+    }
+
+    @Test
+    fun keepAliveRequest_usesOnlyFixedPortalBoundReadTopicAndDocumentedPayloads() {
+        val portalId = "portal-abc"
+        val topic = VrmMqttConfig.keepAliveTopic(portalId)
+        assertEquals("R/$portalId/keepalive", topic)
+        assertFalse(topic.startsWith("W/"))
+        assertFalse(topic.contains("#"))
+        assertFalse(topic.contains("+"))
+        assertEquals("", VrmMqttConfig.keepAlivePayload(suppressRepublish = false))
+        assertEquals(
+            """{"keepalive-options":["suppress-republish"]}""",
+            VrmMqttConfig.keepAlivePayload(suppressRepublish = true),
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun keepAliveTopic_rejectsWildcardPortalId() {
+        VrmMqttConfig.keepAliveTopic("portal/#")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun keepAliveTopic_rejectsBlankPortalId() {
+        VrmMqttConfig.keepAliveTopic(" ")
     }
 
     @Test

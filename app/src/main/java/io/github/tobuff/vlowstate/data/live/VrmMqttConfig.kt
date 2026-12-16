@@ -30,6 +30,15 @@ object VrmMqttConfig {
 
     const val MQTT_PASSWORD_PREFIX: String = "Token "
 
+    /**
+     * GX-Keepalive: initial leer (weckt den GX und veröffentlicht einmalig),
+     * danach alle 30 s mit `suppress-republish` (deutlich unter dem
+     * 60-Sekunden-Timeout von `dbus-flashmq`).
+     */
+    const val KEEPALIVE_INTERVAL_MILLIS: Long = 30_000L
+    const val KEEPALIVE_PAYLOAD_SUPPRESS_REPUBLISH: String =
+        "{\"keepalive-options\":[\"suppress-republish\"]}"
+
     private val brokerHostRegex = Regex("^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
     private val portalIdRegex = Regex("^[A-Za-z0-9._-]+$")
     private val clientIdRegex = Regex("^[A-Za-z0-9._-]{1,64}$")
@@ -71,6 +80,18 @@ object VrmMqttConfig {
         if (!isValidPortalId(portalId)) return false
         return filter in topicFiltersForPortal(portalId)
     }
+
+    /**
+     * Einzige zulässige Leseanfrage an den GX: `R/<portal-id>/keepalive`.
+     * Es werden keine weiteren `R/`- oder `W/`-Topics unterstützt.
+     */
+    fun keepAliveTopic(portalId: String): String {
+        require(isValidPortalId(portalId)) { "Ungültige Portal-ID" }
+        return "R/$portalId/keepalive"
+    }
+
+    fun keepAlivePayload(suppressRepublish: Boolean): String =
+        if (suppressRepublish) KEEPALIVE_PAYLOAD_SUPPRESS_REPUBLISH else ""
 
     fun newClientId(siteId: Long, secureRandom: SecureRandom = SecureRandom()): String {
         require(siteId > 0L) { "Ungültige Anlagen-ID" }

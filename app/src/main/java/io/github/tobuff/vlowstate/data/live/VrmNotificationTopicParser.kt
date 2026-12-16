@@ -50,7 +50,8 @@ sealed interface VrmNotificationTopic {
 /**
  * Parst und validiert eingehende `N/<portal-id>/<service>/<instance>/<path>`-
  * Notifications. Fremde Portal-IDs, `W/`-, `R/`-, Wildcard- und unbekannte
- * Topics werden verworfen und gelangen nicht in die UI.
+ * Topics werden verworfen und gelangen nicht in die UI. Insbesondere wird
+ * `R/<portal-id>/keepalive` nie als Notification verarbeitet.
  */
 class VrmNotificationTopicParser {
     fun parse(topic: String, expectedPortalId: String): VrmNotificationTopic? {

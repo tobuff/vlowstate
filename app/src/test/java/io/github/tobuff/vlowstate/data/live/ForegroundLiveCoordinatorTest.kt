@@ -13,6 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -63,6 +65,8 @@ class ForegroundLiveCoordinatorTest {
         val subscribeCalls = CopyOnWriteArrayList<Pair<String, List<String>>>()
         val connectResults = ConcurrentLinkedQueue<VrmMqttTransportResult>()
         val subscribeResults = ConcurrentLinkedQueue<VrmMqttTransportResult>()
+        val keepAliveCalls = CopyOnWriteArrayList<Pair<String, Boolean>>()
+        val keepAliveResults = ConcurrentLinkedQueue<VrmMqttTransportResult>()
         val disconnectCount = AtomicInteger(0)
 
         @Volatile
@@ -90,6 +94,14 @@ class ForegroundLiveCoordinatorTest {
         ): VrmMqttTransportResult {
             subscribeCalls.add(portalId to topicFilters)
             return subscribeResults.poll() ?: VrmMqttTransportResult.Success
+        }
+
+        override suspend fun requestKeepAlive(
+            portalId: String,
+            suppressRepublish: Boolean,
+        ): VrmMqttTransportResult {
+            keepAliveCalls.add(portalId to suppressRepublish)
+            return keepAliveResults.poll() ?: VrmMqttTransportResult.Success
         }
 
         override suspend fun disconnect() {
@@ -149,6 +161,8 @@ class ForegroundLiveCoordinatorTest {
         val delays = CopyOnWriteArrayList<Long>()
         val updateSites = CopyOnWriteArrayList<Long>()
         val updates = CopyOnWriteArrayList<LiveMeasurementUpdate>()
+        val keepAliveWaits = CopyOnWriteArrayList<Long>()
+        val keepAliveTicks = Channel<Unit>(Channel.UNLIMITED)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         @Volatile
@@ -165,6 +179,10 @@ class ForegroundLiveCoordinatorTest {
             delayMillis = { millis ->
                 delays.add(millis)
                 delayGate?.await()
+            },
+            keepAliveWait = { millis ->
+                keepAliveWaits.add(millis)
+                keepAliveTicks.receive()
             },
             onLiveUpdate = { siteId, update ->
                 updateSites.add(siteId)
@@ -195,6 +213,18 @@ class ForegroundLiveCoordinatorTest {
     private suspend fun ForegroundLiveCoordinator.awaitState(
         predicate: (LiveConnectionState) -> Boolean,
     ): LiveConnectionState = withTimeout(3000) { state.first(predicate) }
+
+    private suspend fun awaitCondition(
+        timeoutMillis: Long = 3000L,
+        condition: () -> Boolean,
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (System.currentTimeMillis() < deadline) {
+            if (condition()) return
+            delay(10)
+        }
+        assertTrue("Bedingung wurde nicht rechtzeitig erfüllt", condition())
+    }
 
     @Test
     fun startConnectsAuthenticatesSubscribesAndLoadsRestSnapshot() = withFixture { fixture ->
@@ -536,10 +566,8 @@ class ForegroundLiveCoordinatorTest {
         assertEquals(listOf(101L), fixture.snapshot.sites.toList())
 
         fixture.networkMonitor.emit(NetworkStatusEvent.AVAILABLE)
-        fixture.coordinator.awaitState {
-            it.status == LiveConnectionStatus.LIVE &&
-                fixture.snapshot.sites.size == 2
-        }
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        awaitCondition { fixture.snapshot.sites.size == 2 }
         assertEquals(2, fixture.transport.subscribeCalls.size)
         assertEquals(listOf(101L, 101L), fixture.snapshot.sites.toList())
         assertTrue(fixture.transport.disconnectCount.get() >= 1)
@@ -582,10 +610,8 @@ class ForegroundLiveCoordinatorTest {
             )
         }
         fixture.networkMonitor.emit(NetworkStatusEvent.AVAILABLE)
-        fixture.coordinator.awaitState {
-            it.status == LiveConnectionStatus.LIVE &&
-                fixture.snapshot.sites.size == 2
-        }
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        awaitCondition { fixture.snapshot.sites.size == 2 }
         assertEquals(listOf(1000L), fixture.delays.toList())
         assertEquals(2, fixture.transport.subscribeCalls.size)
         assertEquals(listOf(101L, 101L), fixture.snapshot.sites.toList())
@@ -627,10 +653,8 @@ class ForegroundLiveCoordinatorTest {
         assertTrue(fixture.tokenRepository.saveToken(token2))
 
         fixture.coordinator.onTokenChanged()
-        fixture.coordinator.awaitState {
-            it.status == LiveConnectionStatus.LIVE &&
-                fixture.snapshot.sites.size == 1
-        }
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        awaitCondition { fixture.snapshot.sites.size == 1 }
         assertEquals(
             listOf(101L to token1, 101L to token2),
             fixture.resolver.calls.toList(),
@@ -663,6 +687,94 @@ class ForegroundLiveCoordinatorTest {
         assertTrue(fixture.updates.isEmpty())
         assertEquals(1, fixture.transport.connectConfigs.size)
         assertEquals(LiveConnectionStatus.IDLE, fixture.coordinator.state.value.status)
+    }
+
+    @Test
+    fun startSendsInitialEmptyKeepAliveThenPeriodicSuppressAndStopsWithSession() = withFixture { fixture ->
+        fixture.coordinator.start(101L)
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        awaitCondition {
+            fixture.transport.keepAliveCalls.size == 1 &&
+                fixture.snapshot.sites.size == 1
+        }
+        assertEquals(listOf(portalId to false), fixture.transport.keepAliveCalls.toList())
+
+        fixture.keepAliveTicks.trySend(Unit)
+        awaitCondition {
+            fixture.transport.keepAliveCalls.size == 2 &&
+                fixture.transport.keepAliveCalls[1] == (portalId to true)
+        }
+        assertEquals(
+            listOf(portalId to false, portalId to true),
+            fixture.transport.keepAliveCalls.toList(),
+        )
+        assertTrue(fixture.keepAliveWaits.isNotEmpty())
+        assertTrue(fixture.keepAliveWaits.all { it == 30_000L })
+
+        fixture.coordinator.stop()
+        val callsAfterStop = fixture.transport.keepAliveCalls.size
+        fixture.keepAliveTicks.trySend(Unit)
+        delay(100)
+        assertEquals(callsAfterStop, fixture.transport.keepAliveCalls.size)
+    }
+
+    @Test
+    fun initialKeepAliveFailureUsesBoundedRetryWithoutRestSnapshot() = withFixture { fixture ->
+        fixture.transport.keepAliveResults.add(
+            VrmMqttTransportResult.Failure(VrmMqttTransportError.NOT_CONNECTED),
+        )
+        fixture.delayGate = CompletableDeferred()
+
+        fixture.coordinator.start(101L)
+        val state = fixture.coordinator.awaitState {
+            it.status == LiveConnectionStatus.RECONNECTING
+        }
+
+        assertEquals(LiveConnectionError.NETWORK_UNAVAILABLE, state.error)
+        assertEquals(1, state.attempt)
+        assertEquals(listOf(1000L), fixture.delays.toList())
+        assertTrue(fixture.snapshot.sites.isEmpty())
+        assertEquals(listOf(portalId to false), fixture.transport.keepAliveCalls.toList())
+        assertTrue(fixture.transport.disconnectCount.get() >= 1)
+    }
+
+    @Test
+    fun periodicKeepAliveFailureDisconnectsAndReconnectsWithFreshInitialKeepAlive() = withFixture { fixture ->
+        fixture.coordinator.start(101L)
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        awaitCondition {
+            fixture.transport.keepAliveCalls.size == 1 &&
+                fixture.snapshot.sites.size == 1
+        }
+        fixture.delayGate = CompletableDeferred()
+        fixture.transport.keepAliveResults.add(
+            VrmMqttTransportResult.Failure(VrmMqttTransportError.BROKER_UNAVAILABLE),
+        )
+
+        fixture.keepAliveTicks.trySend(Unit)
+        val reconnecting = fixture.coordinator.awaitState {
+            it.status == LiveConnectionStatus.RECONNECTING
+        }
+        assertEquals(LiveConnectionError.BROKER_UNAVAILABLE, reconnecting.error)
+        assertEquals(1, reconnecting.attempt)
+        assertEquals(listOf(1000L), fixture.delays.toList())
+        assertTrue(fixture.transport.disconnectCount.get() >= 1)
+        assertEquals(
+            listOf(portalId to false, portalId to true),
+            fixture.transport.keepAliveCalls.toList(),
+        )
+
+        fixture.delayGate!!.complete(Unit)
+        awaitCondition {
+            fixture.coordinator.state.value.status == LiveConnectionStatus.LIVE &&
+                fixture.transport.keepAliveCalls.size == 3 &&
+                fixture.snapshot.sites.size == 2
+        }
+        assertEquals(
+            listOf(portalId to false, portalId to true, portalId to false),
+            fixture.transport.keepAliveCalls.toList(),
+        )
+        assertEquals(listOf(1000L), fixture.delays.toList())
     }
 
     companion object {
