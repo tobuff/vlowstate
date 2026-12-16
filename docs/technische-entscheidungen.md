@@ -56,6 +56,18 @@ APK-Ausgabe: `app/build/outputs/apk/debug/app-debug.apk`.
 
 Hinweis: In dieser Umgebung sind JDK/SDK/Gradle unter `.tools/` außerhalb des Repositories installiert; die Pfade sind nicht Teil des Projekts. Der Gradle-Wrapper verwendet die offizielle Gradle-8.9-Distribution.
 
+## VRM-API-Client (Etappe 4)
+
+- Isoliertes Paket `io.github.tobuff.vlowstate.data.vrm`: `VrmApiConfig`, `VrmApiClient`, `VrmApiResult`, `VrmApiError`, `VrmUser`.
+- Zentrale Basisadresse `https://vrmapi.victronenergy.com/v2/` in `VrmApiConfig`.
+- Authentifizierung ausschließlich per Header `x-authorization: Token <TOKEN>`; kein Bearer, keine Anmeldung mit Passwort.
+- In Etappe 4 ist nur der dokumentierte, ungefährliche GET-Aufruf `GET /users/me` implementiert. Es gibt keine POST/PUT/PATCH/DELETE-Methoden und keine Steuerungsfunktionen.
+- JSON mit Kotlin Serialization, unbekannte Felder werden ignoriert; sensible Felder wie Name/E-Mail werden nicht in das Modell übernommen.
+- Timeouts: 10 s Connect, 15 s Read, 10 s Write, 20 s Call; begrenzte Wiederholungen (max. 3 Versuche) bei 429, 5xx, Timeout und Netzwerkfehlern; bei 429 wird `Retry-After` beachtet (auf 60 s begrenzt).
+- Keine Logging-Interceptoren und keine Token-Ausgabe; Fehlermeldungen maskieren den Token zusätzlich als `[redacted]`.
+- Unit-Tests mit MockWebServer (GET + Header, 401, 403, 429, 5xx, Timeout, Offline, ungültiges JSON, Redaktion, Basis-URL).
+- Der Client ist noch nicht an die Oberfläche angebunden; Token-Eingabe/-Speicherung folgt in Etappe 5.
+
 ## CI (Etappe 3)
 
 - GitHub-Actions-Workflow `.github/workflows/ci.yml` läuft bei Push und Pull Request.

@@ -20,7 +20,7 @@ Vlowstate ist eine reine Monitoring-App: Sie liest Daten und zeigt sie an. Es we
 
 ## Status
 
-Etappe 0 (Projektgerüst), Etappe 1 (API-Recherche, siehe `docs/api-spezifikation.md` und `docs/f-droid-anforderungen.md`) und Etappe 2 (minimales Android-Projekt mit leerer Startansicht) sind umgesetzt. Es gibt noch keine API-Anbindung und keine Token-Speicherung.
+Etappe 0 (Projektgerüst), Etappe 1 (API-Recherche, siehe `docs/api-spezifikation.md` und `docs/f-droid-anforderungen.md`), Etappe 2 (minimales Android-Projekt mit leerer Startansicht), Etappe 3 (CI) und Etappe 4 (isolierter VRM-API-Client mit ausschließlich `GET /users/me` und Unit-Tests) sind umgesetzt. Der Client ist noch nicht an die Oberfläche angebunden; Token-Eingabe und -Speicherung folgen in Etappe 5.
 
 Die Entwicklung erfolgt in kleinen, einzeln freizugebenden Etappen. Die verbindliche Roadmap liegt im Projektarchiv des Auftraggebers.
 
