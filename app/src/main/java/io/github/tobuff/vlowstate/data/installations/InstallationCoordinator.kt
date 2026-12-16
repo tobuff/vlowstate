@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 tobuff
+
+package io.github.tobuff.vlowstate.data.installations
+
+import io.github.tobuff.vlowstate.data.token.TokenLoadResult
+import io.github.tobuff.vlowstate.data.token.TokenRepository
+import io.github.tobuff.vlowstate.data.vrm.VrmApiClient
+import io.github.tobuff.vlowstate.data.vrm.VrmApiError
+import io.github.tobuff.vlowstate.data.vrm.VrmApiResult
+import io.github.tobuff.vlowstate.data.vrm.VrmInstallation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+enum class InstallationLoadError {
+    TOKEN_MISSING,
+    TOKEN_UNREADABLE,
+    UNAUTHORIZED,
+    FORBIDDEN,
+    RATE_LIMITED,
+    SERVER_ERROR,
+    TIMEOUT,
+    OFFLINE,
+    INVALID_RESPONSE,
+}
+
+sealed interface InstallationsLoadResult {
+    data class Success(val installations: List<VrmInstallation>) : InstallationsLoadResult
+    data class Failure(val error: InstallationLoadError) : InstallationsLoadResult
+}
+
+/**
+ * Ruft die zugänglichen Anlagen ausschließlich lesend ab:
+ * `GET /users/me` und danach `GET /users/{idUser}/installations?extended=1`.
+ * Verwaltet zusätzlich die lokal gespeicherte Standardanlage.
+ * Fehlermeldungen enthalten keine Token-Werte und keine rohen Serverantworten.
+ */
+class InstallationCoordinator(
+    private val tokenRepository: TokenRepository,
+    private val selectionStorage: InstallationSelectionStorage,
+    private val apiClientFactory: (String) -> VrmApiClient = { token -> VrmApiClient(token) },
+) {
+    suspend fun loadInstallations(): InstallationsLoadResult = withContext(Dispatchers.IO) {
+        val token = when (val loaded = tokenRepository.loadToken()) {
+            TokenLoadResult.Absent -> return@withContext InstallationsLoadResult.Failure(
+                InstallationLoadError.TOKEN_MISSING,
+            )
+            TokenLoadResult.Unreadable -> return@withContext InstallationsLoadResult.Failure(
+                InstallationLoadError.TOKEN_UNREADABLE,
+            )
+            is TokenLoadResult.Available -> loaded.token
+        }
+
+        val client = try {
+            apiClientFactory(token)
+        } catch (e: Exception) {
+            return@withContext InstallationsLoadResult.Failure(InstallationLoadError.INVALID_RESPONSE)
+        }
+
+        val user = try {
+            when (val result = client.getCurrentUser()) {
+                is VrmApiResult.Success -> result.value
+                is VrmApiResult.Failure -> return@withContext InstallationsLoadResult.Failure(
+                    result.error.toLoadError(),
+                )
+            }
+        } catch (e: Exception) {
+            return@withContext InstallationsLoadResult.Failure(InstallationLoadError.INVALID_RESPONSE)
+        }
+
+        try {
+            when (val result = client.getInstallations(user.id)) {
+                is VrmApiResult.Success -> InstallationsLoadResult.Success(result.value)
+                is VrmApiResult.Failure -> InstallationsLoadResult.Failure(
+                    result.error.toLoadError(),
+                )
+            }
+        } catch (e: Exception) {
+            InstallationsLoadResult.Failure(InstallationLoadError.INVALID_RESPONSE)
+        }
+    }
+
+    suspend fun resolveSelection(installations: List<VrmInstallation>): Long? =
+        withContext(Dispatchers.IO) {
+            val saved = selectedSiteId() ?: return@withContext null
+            if (installations.any { it.idSite == saved }) {
+                saved
+            } else {
+                runCatching { selectionStorage.clearSelectedSiteId() }
+                null
+            }
+        }
+
+    fun selectedSiteId(): Long? = try {
+        selectionStorage.readSelectedSiteId()?.takeIf { it > 0L }
+    } catch (e: Exception) {
+        null
+    }
+
+    suspend fun selectInstallation(siteId: Long): Boolean = withContext(Dispatchers.IO) {
+        if (siteId <= 0L) return@withContext false
+        try {
+            selectionStorage.writeSelectedSiteId(siteId)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    suspend fun clearSelection(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            selectionStorage.clearSelectedSiteId()
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun VrmApiError.toLoadError(): InstallationLoadError = when (this) {
+        is VrmApiError.Unauthorized -> InstallationLoadError.UNAUTHORIZED
+        is VrmApiError.Forbidden -> InstallationLoadError.FORBIDDEN
+        is VrmApiError.RateLimited -> InstallationLoadError.RATE_LIMITED
+        is VrmApiError.ServerError -> InstallationLoadError.SERVER_ERROR
+        VrmApiError.Timeout -> InstallationLoadError.TIMEOUT
+        VrmApiError.Offline -> InstallationLoadError.OFFLINE
+        is VrmApiError.HttpError -> InstallationLoadError.INVALID_RESPONSE
+        is VrmApiError.InvalidResponse -> InstallationLoadError.INVALID_RESPONSE
+    }
+}

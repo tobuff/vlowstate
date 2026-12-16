@@ -72,7 +72,8 @@ Hinweis: In dieser Umgebung sind JDK/SDK/Gradle unter `.tools/` außerhalb des R
 
 - Paket `io.github.tobuff.vlowstate.data.token` mit `TokenCipher`, `KeystoreTokenCipher`, `TokenPayloadCodec`, `TokenStorage`, `SharedPreferencesTokenStorage`, `TokenRepository` und `TokenSetupCoordinator` sowie UI in `ui/token/TokenSetupScreen.kt`.
 - Einrichtungstext mit Anleitung `VRM → Preferences → Integrations → Access tokens`, Hinweis auf einmalige Anzeige und Widerruf sowie ausdrücklichem Hinweis, dass niemals das VRM-Passwort abgefragt wird; Link auf das VRM-Portal.
-- Token-Eingabefeld ist durchgehend maskiert (`PasswordVisualTransformation`) und wird absichtlich nicht in `rememberSaveable` gehalten; nach erfolgreicher Speicherung wird die Eingabe geleert.
+- Token-Eingabefeld zeigt den Token auf Wunsch des Auftraggebers im Klartext an, damit er zuverlässig eingefügt und geprüft werden kann; ein Hinweis unter dem Feld warnt vor Mitlesern. Die Eingabe wird absichtlich nicht in `rememberSaveable` gehalten und nach erfolgreicher Speicherung geleert. Der eingegebene Token wird weiterhin niemals geloggt oder in Fehlermeldungen übernommen.
+- Validierungsfehler (z. B. ungültiger Token) erscheinen direkt über dem Token-Eingabefeld. Die Token-Ansichten sind senkrecht scrollbar und berücksichtigen die Bildschirmtastatur (`imePadding`), damit die Schaltflächen auch bei geöffneter Tastatur erreichbar bleiben.
 - Validierung ausschließlich über `GET /users/me`; alle Fehler werden als feste, verständliche Texte angezeigt, ohne Server-Rohtexte oder Token-Werte zu übernehmen.
 - Verschlüsselung mit AES-256-GCM über einen nicht exportierbaren Schlüssel im Android Keystore (Alias `vlowstate_token_key`, zufällige 96-Bit-IV pro Verschlüsselung, GCM-Tag 128 Bit). Keine Verwendung von `EncryptedSharedPreferences`/`EncryptedFile`; kein Klartext-Fallback.
 - Ablage ausschließlich als Base64 aus Version (1 Byte) + IV (12 Byte) + Ciphertext inkl. Tag in privaten SharedPreferences (`vlowstate_token.xml`, Schlüssel `token_ciphertext`).
@@ -81,13 +82,22 @@ Hinweis: In dieser Umgebung sind JDK/SDK/Gradle unter `.tools/` außerhalb des R
 - Bei fehlendem oder ungültigem Keystore-Schlüssel bzw. nicht entschlüsselbarem Ciphertext wird der unlesbare Ciphertext entfernt und der Nutzer zur erneuten Eingabe aufgefordert; es wird niemals Klartext gespeichert.
 - Tests: JVM-Unit-Tests mit Fake-Cipher/Fake-Storage für Ablauf, Ciphertext-only-Ablage, Neustart-Simulation, Ersetzen, Löschen, Keystore-/Entschlüsselungsfehler, API-Fehlerfälle sowie statische Prüfung von Manifest- und Backup-Regeln. Die echte Android-Keystore-Verschlüsselung, der echte App-Speicherinhalt sowie Backup/Restore müssen auf einem Android-Gerät geprüft werden (in der Entwicklungsumgebung kein Emulator/kein KVM verfügbar).
 
+## Anlagenliste und Mehrfachanlagen (Etappe 6)
+
+- Paket `io.github.tobuff.vlowstate.data.installations` mit `InstallationSelectionStorage`, `SharedPreferencesInstallationSelectionStorage` und `InstallationCoordinator` sowie UI in `ui/installations/InstallationScreen.kt` und Wurzel-Navigation in `ui/VlowstateApp.kt`.
+- Anlagen werden dynamisch über `GET /users/me` (Benutzer-ID) und `GET /users/{idUser}/installations?extended=1` abgerufen; es ist keine Site-ID und keine bestimmte Anlage im Quellcode hinterlegt.
+- Die Anlagenliste zeigt alle mit dem Token zugänglichen Anlagen. Die Auswahl einer Anlage wird als Standardanlage in privaten SharedPreferences (`vlowstate_installation`, Schlüssel `selected_site_id`) gespeichert und nach einem Neustart wiederhergestellt; Anlagenwechsel ist durch Auswahl einer anderen Anlage möglich. Eine nicht mehr zugängliche gespeicherte Auswahl wird verworfen.
+- Leere Liste, ungültiger/fehlender Token, fehlende Rechte (403), Rate Limit, Serverfehler, Timeout, Offline und unerwartete Antworten werden als feste, verständliche Texte dargestellt. Es werden nur lesende GET-Aufrufe verwendet.
+- Token-Verwaltung (ersetzen/löschen) bleibt über die Anlagenansicht erreichbar.
+- Tests: JVM-Unit-Tests mit MockWebServer für GET-Pfad/Header, Mehrfachanlagen, leere Liste, 401/403, Token-Redaktion, Persistenz der Standardanlage über Neustart, Anlagenwechsel, ungültige/stale Auswahl sowie eine statische Prüfung auf fehlende feste Site-IDs im Quellcode. Die echte Darstellung auf Geräten (Scrollen mit Tastatur, Anlagenwechsel, Neustart) ist manuell zu prüfen.
+
 ## CI (Etappe 3)
 
 - GitHub-Actions-Workflow `.github/workflows/ci.yml` läuft bei Push und Pull Request.
 - Schritte: JDK 17 (Temurin), Android-SDK 35 mit Build-Tools 35.0.0, Debug-Build (`:app:assembleDebug`), Unit-Tests (`:app:testDebugUnitTest`), Android Lint (`:app:lintDebug`).
 - Keine Release-Signatur, keine Secrets, keine produktiven Zugangsdaten; Workflow-Berechtigungen auf `contents: read` beschränkt.
 - Schlägt ein Schritt fehl, endet der Job mit Fehlerstatus.
-- Unit-Tests sind seit Etappe 4/5 vorhanden: VRM-API-Client, Token-Verwaltung sowie Manifest- und Backup-Regeln.
+- Unit-Tests sind seit Etappe 4/5/6 vorhanden: VRM-API-Client, Token-Verwaltung, Anlagenverwaltung sowie Manifest- und Backup-Regeln.
 
 ## Sicherheitsgrundsatz
 

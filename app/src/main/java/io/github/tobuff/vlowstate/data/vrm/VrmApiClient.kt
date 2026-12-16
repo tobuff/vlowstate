@@ -48,6 +48,21 @@ data class VrmUser(
 )
 
 @Serializable
+data class VrmInstallation(
+    val idSite: Long,
+    val name: String = "",
+    val accessLevel: Int? = null,
+)
+
+@Serializable
+private data class VrmInstallationsResponse(
+    val success: Boolean = false,
+    val records: List<VrmInstallation>? = null,
+    val errors: JsonElement? = null,
+    @SerialName("error_code") val errorCode: String? = null,
+)
+
+@Serializable
 private data class VrmMeResponse(
     val success: Boolean = false,
     val user: VrmUser? = null,
@@ -64,8 +79,9 @@ private data class VrmErrorResponse(
 /**
  * Isolierter, ausschließlich lesender VRM-API-Client.
  *
- * In Etappe 4 wird bewusst nur ein ungefährlicher, dokumentierter GET-Endpunkt
- * implementiert: `GET /users/me` zur Token-Validierung und Benutzerermittlung.
+ * Implementiert sind ausschließlich dokumentierte, ungefährliche GET-Endpunkte:
+ * `GET /users/me` zur Token-Validierung und Benutzerermittlung sowie
+ * `GET /users/{idUser}/installations?extended=1` für die Anlagenliste.
  * Es existieren keine schreibenden HTTP-Methoden.
  */
 class VrmApiClient(
@@ -97,6 +113,34 @@ class VrmApiClient(
                 )
                 VrmApiResult.Failure(
                     VrmApiError.InvalidResponse(message ?: "Unerwartete Antwort von /users/me"),
+                )
+            }
+        } catch (e: SerializationException) {
+            VrmApiResult.Failure(
+                VrmApiError.InvalidResponse(
+                    sanitize(e.message) ?: "Antwort konnte nicht gelesen werden",
+                ),
+            )
+        }
+    }
+
+    suspend fun getInstallations(userId: Long): VrmApiResult<List<VrmInstallation>> = withContext(Dispatchers.IO) {
+        val bodyResult = executeGet("users/$userId/installations?extended=1")
+        val body = when (bodyResult) {
+            is RawResult.Success -> bodyResult.body
+            is RawResult.Failure -> return@withContext VrmApiResult.Failure(bodyResult.error)
+        }
+        try {
+            val response = json.decodeFromString<VrmInstallationsResponse>(body)
+            val records = response.records
+            if (response.success && records != null) {
+                VrmApiResult.Success(records)
+            } else {
+                val message = sanitize(
+                    extractErrorMessage(response.errors) ?: response.errorCode,
+                )
+                VrmApiResult.Failure(
+                    VrmApiError.InvalidResponse(message ?: "Unerwartete Antwort der Anlagenliste"),
                 )
             }
         } catch (e: SerializationException) {

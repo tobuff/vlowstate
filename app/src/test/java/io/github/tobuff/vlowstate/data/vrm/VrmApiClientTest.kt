@@ -261,6 +261,90 @@ class VrmApiClientTest {
     }
 
     @Test
+    fun getInstallations_usesGetWithExtendedAndParsesMultipleRecords() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "success": true,
+                      "records": [
+                        {
+                          "idSite": 101,
+                          "name": "Anlage A",
+                          "accessLevel": 1,
+                          "timezone": "Europe/Berlin",
+                          "hasMains": 1,
+                          "extended": [{"code": "bs", "rawValue": "55"}]
+                        },
+                        {
+                          "idSite": 202,
+                          "name": "Anlage B",
+                          "accessLevel": 3,
+                          "hasMains": 0
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val result = client().getInstallations(123456L)
+
+        assertTrue(result is VrmApiResult.Success)
+        val installations = (result as VrmApiResult.Success).value
+        assertEquals(2, installations.size)
+        assertEquals(101L, installations[0].idSite)
+        assertEquals("Anlage A", installations[0].name)
+        assertEquals(1, installations[0].accessLevel)
+        assertEquals(202L, installations[1].idSite)
+        assertEquals("Anlage B", installations[1].name)
+        assertFalse(result.toString().contains(fakeToken))
+
+        val request = server.takeRequest()
+        assertEquals("GET", request.method)
+        assertEquals("/users/123456/installations?extended=1", request.path)
+        assertEquals("Token $fakeToken", request.getHeader("x-authorization"))
+        assertEquals("application/json", request.getHeader("Accept"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun getInstallations_emptyRecords_returnsEmptyList() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"success":true,"records":[]}"""),
+        )
+
+        val result = client().getInstallations(42L)
+
+        assertTrue(result is VrmApiResult.Success)
+        assertTrue((result as VrmApiResult.Success).value.isEmpty())
+        assertEquals("/users/42/installations?extended=1", server.takeRequest().path)
+    }
+
+    @Test
+    fun getInstallations_forbidden_maps403WithoutRetry() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .setBody(
+                    """{"success":false,"errors":"You don't have sufficient rights to perform this action.","error_code":"forbidden"}""",
+                ),
+        )
+
+        val result = client(maxAttempts = 3).getInstallations(1L)
+
+        assertTrue(result is VrmApiResult.Failure)
+        val error = (result as VrmApiResult.Failure).error
+        assertTrue(error is VrmApiError.Forbidden)
+        assertFalse(result.toString().contains(fakeToken))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun baseUrlIsCentralAndHttps() {
         assertEquals("https://vrmapi.victronenergy.com/v2/", VrmApiConfig.BASE_URL)
         assertEquals("x-authorization", VrmApiConfig.AUTH_HEADER_NAME)

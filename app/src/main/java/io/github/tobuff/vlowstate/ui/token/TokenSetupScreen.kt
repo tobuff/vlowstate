@@ -10,9 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,8 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.tobuff.vlowstate.R
 import io.github.tobuff.vlowstate.data.token.TokenPresence
@@ -51,7 +49,13 @@ private enum class TokenScreen {
 }
 
 @Composable
-fun TokenSetupApp(coordinator: TokenSetupCoordinator) {
+fun TokenSetupApp(
+    coordinator: TokenSetupCoordinator,
+    showManageWhenPresent: Boolean = false,
+    onTokenAvailable: () -> Unit = {},
+    onTokenDeleted: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
+) {
     var screen by remember { mutableStateOf(TokenScreen.LOADING) }
     var replaceMode by remember { mutableStateOf(false) }
     // Absichtlich nicht rememberSaveable: Der eingegebene Token darf nicht in
@@ -69,7 +73,11 @@ fun TokenSetupApp(coordinator: TokenSetupCoordinator) {
                 screen = TokenScreen.SETUP
             }
             TokenPresence.PRESENT -> {
-                screen = TokenScreen.MANAGE
+                if (showManageWhenPresent) {
+                    screen = TokenScreen.MANAGE
+                } else {
+                    onTokenAvailable()
+                }
             }
             TokenPresence.UNREADABLE -> {
                 screen = TokenScreen.SETUP
@@ -95,9 +103,13 @@ fun TokenSetupApp(coordinator: TokenSetupCoordinator) {
                     TokenSubmitResult.Saved -> {
                         tokenInput = ""
                         replaceMode = false
-                        screen = TokenScreen.MANAGE
-                        messageRes = R.string.token_saved
-                        messageIsError = false
+                        if (showManageWhenPresent) {
+                            screen = TokenScreen.MANAGE
+                            messageRes = R.string.token_saved
+                            messageIsError = false
+                        } else {
+                            onTokenAvailable()
+                        }
                     }
                     is TokenSubmitResult.Rejected -> {
                         messageRes = result.reason.messageRes()
@@ -122,9 +134,13 @@ fun TokenSetupApp(coordinator: TokenSetupCoordinator) {
                 if (coordinator.deleteToken()) {
                     tokenInput = ""
                     replaceMode = false
-                    screen = TokenScreen.SETUP
-                    messageRes = R.string.token_deleted
-                    messageIsError = false
+                    if (showManageWhenPresent) {
+                        onTokenDeleted()
+                    } else {
+                        screen = TokenScreen.SETUP
+                        messageRes = R.string.token_deleted
+                        messageIsError = false
+                    }
                 } else {
                     messageRes = R.string.token_error_delete
                     messageIsError = true
@@ -142,6 +158,12 @@ fun TokenSetupApp(coordinator: TokenSetupCoordinator) {
         replaceMode = false
         tokenInput = ""
         messageRes = null
+    }
+
+    if (onBack != null) {
+        BackHandler(enabled = !replaceMode && !busy && screen == TokenScreen.MANAGE) {
+            onBack()
+        }
     }
 
     if (showDeleteDialog) {
@@ -179,6 +201,7 @@ fun TokenSetupApp(coordinator: TokenSetupCoordinator) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -191,19 +214,24 @@ fun TokenSetupApp(coordinator: TokenSetupCoordinator) {
             when (screen) {
                 TokenScreen.LOADING -> LoadingContent()
                 TokenScreen.SETUP -> {
-                    MessageText(messageRes = messageRes, isError = messageIsError)
+                    if (!messageIsError) {
+                        MessageText(messageRes = messageRes, isError = false)
+                    }
                     SetupContent(
                         titleRes = R.string.token_setup_title,
                         introRes = R.string.token_setup_intro,
                         tokenInput = tokenInput,
                         onTokenInputChange = { tokenInput = it },
                         busy = busy,
+                        inputErrorRes = if (messageIsError) messageRes else null,
                         confirmLabelRes = R.string.token_check_and_save,
                         onConfirm = { submitToken() },
                     )
                 }
                 TokenScreen.MANAGE -> {
-                    MessageText(messageRes = messageRes, isError = messageIsError)
+                    if (!replaceMode || !messageIsError) {
+                        MessageText(messageRes = messageRes, isError = messageIsError)
+                    }
                     if (replaceMode) {
                         SetupContent(
                             titleRes = R.string.token_replace_title,
@@ -211,6 +239,7 @@ fun TokenSetupApp(coordinator: TokenSetupCoordinator) {
                             tokenInput = tokenInput,
                             onTokenInputChange = { tokenInput = it },
                             busy = busy,
+                            inputErrorRes = if (messageIsError) messageRes else null,
                             confirmLabelRes = R.string.token_check_and_replace,
                             onConfirm = { submitToken() },
                             cancelEnabled = !busy,
@@ -229,6 +258,7 @@ fun TokenSetupApp(coordinator: TokenSetupCoordinator) {
                                 messageRes = null
                             },
                             onDelete = { showDeleteDialog = true },
+                            onBack = onBack,
                         )
                     }
                 }
@@ -276,6 +306,7 @@ private fun SetupContent(
     tokenInput: String,
     onTokenInputChange: (String) -> Unit,
     busy: Boolean,
+    @StringRes inputErrorRes: Int?,
     @StringRes confirmLabelRes: Int,
     onConfirm: () -> Unit,
     cancelEnabled: Boolean = false,
@@ -327,6 +358,14 @@ private fun SetupContent(
         style = MaterialTheme.typography.bodySmall,
     )
 
+    if (inputErrorRes != null) {
+        Text(
+            text = stringResource(inputErrorRes),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+
     OutlinedTextField(
         value = tokenInput,
         onValueChange = onTokenInputChange,
@@ -334,9 +373,7 @@ private fun SetupContent(
         enabled = !busy,
         singleLine = true,
         label = { Text(stringResource(R.string.token_input_label)) },
-        supportingText = { Text(stringResource(R.string.token_input_masked_hint)) },
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        supportingText = { Text(stringResource(R.string.token_input_hint)) },
     )
 
     Button(
@@ -371,6 +408,7 @@ private fun ManageContent(
     busy: Boolean,
     onReplace: () -> Unit,
     onDelete: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     Text(
         text = stringResource(R.string.token_manage_title),
@@ -396,6 +434,15 @@ private fun ManageContent(
             text = stringResource(R.string.token_delete),
             color = MaterialTheme.colorScheme.error,
         )
+    }
+    if (onBack != null) {
+        OutlinedButton(
+            onClick = onBack,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.token_back_to_installations))
+        }
     }
 }
 

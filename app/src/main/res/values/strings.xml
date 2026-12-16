@@ -15,13 +15,14 @@
     <string name="token_independence_hint">Vlowstate ist ein unabhängiges Open-Source-Projekt und keine offizielle Victron-App.</string>
 
     <string name="token_input_label">VRM Access Token</string>
-    <string name="token_input_masked_hint">Der Token wird maskiert angezeigt.</string>
+    <string name="token_input_hint">Der Token wird im Klartext angezeigt. Achte darauf, dass niemand mitliest.</string>
     <string name="token_check_and_save">Token prüfen und speichern</string>
     <string name="token_check_and_replace">Neuen Token prüfen und speichern</string>
     <string name="token_checking">Wird geprüft …</string>
     <string name="token_replace_title">Token ersetzen</string>
     <string name="token_replace_intro">Der bisherige Token wird erst ersetzt, wenn der neue Token erfolgreich geprüft wurde.</string>
     <string name="token_cancel">Abbrechen</string>
+    <string name="token_back_to_installations">Zurück zu den Anlagen</string>
 
     <string name="token_manage_title">Token eingerichtet</string>
     <string name="token_manage_text">Dein Access Token ist verschlüsselt auf diesem Gerät gespeichert und bleibt nach einem App-Neustart verfügbar.</string>
@@ -45,4 +46,19 @@
     <string name="token_error_storage">Der Token konnte nicht sicher gespeichert werden. Bitte versuche es erneut. Es wurde kein Klartext gespeichert.</string>
     <string name="token_error_delete">Der Token konnte nicht gelöscht werden. Bitte versuche es erneut.</string>
     <string name="token_error_unreadable">Der gespeicherte Token konnte nicht gelesen werden. Bitte richte den Token neu ein.</string>
+
+    <string name="installation_title">Anlagen</string>
+    <string name="installation_intro">Wähle eine Anlage aus. Die Auswahl wird als Standardanlage gespeichert und bleibt nach einem Neustart erhalten.</string>
+    <string name="installation_loading">Anlagen werden geladen …</string>
+    <string name="installation_empty">Keine Anlagen gefunden.</string>
+    <string name="installation_empty_hint">Mit diesem Token sind derzeit keine Anlagen zugänglich. Prüfe die Freigaben deines VRM-Kontos oder verwalte den Token.</string>
+    <string name="installation_standard_badge">Standardanlage</string>
+    <string name="installation_no_selection">Noch keine Standardanlage festgelegt. Tippe auf eine Anlage, um sie auszuwählen.</string>
+    <string name="installation_refresh">Anlagen aktualisieren</string>
+    <string name="installation_retry">Erneut versuchen</string>
+    <string name="installation_manage_token">Token verwalten</string>
+    <string name="installation_unnamed">Unbenannte Anlage</string>
+    <string name="installation_switch_error">Die Standardanlage konnte nicht gespeichert werden. Bitte versuche es erneut.</string>
+    <string name="installation_error_forbidden">Der Token hat keinen Zugriff auf die Anlagenliste. Bitte prüfe die Rechte des Tokens im VRM-Portal.</string>
+    <string name="installation_error_token_missing">Es ist kein Access Token gespeichert. Bitte richte den Token ein.</string>
 </resources>

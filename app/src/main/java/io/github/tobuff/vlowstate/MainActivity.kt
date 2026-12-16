@@ -6,12 +6,14 @@ package io.github.tobuff.vlowstate
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
+import io.github.tobuff.vlowstate.data.installations.SharedPreferencesInstallationSelectionStorage
 import io.github.tobuff.vlowstate.data.token.KeystoreTokenCipher
 import io.github.tobuff.vlowstate.data.token.SharedPreferencesTokenStorage
 import io.github.tobuff.vlowstate.data.token.TokenRepository
 import io.github.tobuff.vlowstate.data.token.TokenSetupCoordinator
+import io.github.tobuff.vlowstate.ui.VlowstateApp
 import io.github.tobuff.vlowstate.ui.theme.VlowstateTheme
-import io.github.tobuff.vlowstate.ui.token.TokenSetupApp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -20,10 +22,17 @@ class MainActivity : ComponentActivity() {
             cipher = KeystoreTokenCipher(),
             storage = SharedPreferencesTokenStorage(applicationContext),
         )
-        val coordinator = TokenSetupCoordinator(repository = repository)
+        val tokenCoordinator = TokenSetupCoordinator(repository = repository)
+        val installationCoordinator = InstallationCoordinator(
+            tokenRepository = repository,
+            selectionStorage = SharedPreferencesInstallationSelectionStorage(applicationContext),
+        )
         setContent {
             VlowstateTheme {
-                TokenSetupApp(coordinator = coordinator)
+                VlowstateApp(
+                    tokenCoordinator = tokenCoordinator,
+                    installationCoordinator = installationCoordinator,
+                )
             }
         }
     }
