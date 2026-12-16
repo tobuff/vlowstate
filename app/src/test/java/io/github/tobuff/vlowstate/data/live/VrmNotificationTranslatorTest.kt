@@ -119,6 +119,7 @@ class VrmNotificationTranslatorTest {
         assertEquals(DataPoint.CONSUMPTION, consumption.dataPoint)
         assertEquals(MeasurementUnit.WATT, consumption.unit)
         assertEquals(210.19, consumption.value!!, 0.0)
+        assertEquals("L2", consumption.consumptionPhase)
 
         val grid = update("N/$portalId/grid/40/Ac/Power", """{"value":-18.52}""")
         assertEquals(DataPoint.GRID_NET_POWER, grid.dataPoint)
@@ -131,6 +132,11 @@ class VrmNotificationTranslatorTest {
         )
         assertEquals(DataPoint.GRID_NET_POWER, gridPhase.dataPoint)
         assertEquals(18.52, gridPhase.value!!, 0.0)
+
+        assertNull(pvAc.consumptionPhase)
+        assertNull(pvDc.consumptionPhase)
+        assertNull(grid.consumptionPhase)
+        assertNull(gridPhase.consumptionPhase)
     }
 
     @Test

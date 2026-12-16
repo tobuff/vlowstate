@@ -26,6 +26,8 @@ data class LiveMeasurementUpdate(
     val status: DataStatus,
     val topic: String,
     val receivedAt: Timestamp,
+    /** Bei Verbrauchsphasen `L1`, `L2` oder `L3`; sonst `null`. */
+    val consumptionPhase: String? = null,
 )
 
 enum class VrmNotificationIgnoreReason {
@@ -87,9 +89,17 @@ class VrmNotificationTranslator(
             -> DataPoint.GRID_NET_POWER
         }
         val unit = dataPoint.unit
+        val consumptionPhase =
+            (parsed as? VrmNotificationTopic.ConsumptionPhasePower)?.phase
 
         if (payload.isBlank()) {
-            return unavailableUpdate(dataPoint, unit, topic, receivedAt)
+            return unavailableUpdate(
+                dataPoint,
+                unit,
+                topic,
+                receivedAt,
+                consumptionPhase,
+            )
         }
 
         val element = try {
@@ -101,7 +111,13 @@ class VrmNotificationTranslator(
         }
 
         if (element is JsonNull) {
-            return unavailableUpdate(dataPoint, unit, topic, receivedAt)
+            return unavailableUpdate(
+                dataPoint,
+                unit,
+                topic,
+                receivedAt,
+                consumptionPhase,
+            )
         }
         if (element !is JsonObject) {
             return VrmNotificationTranslation.Ignored(VrmNotificationIgnoreReason.INVALID_JSON)
@@ -111,7 +127,13 @@ class VrmNotificationTranslator(
         }
         val valueElement = element["value"]
         if (valueElement == null || valueElement is JsonNull) {
-            return unavailableUpdate(dataPoint, unit, topic, receivedAt)
+            return unavailableUpdate(
+                dataPoint,
+                unit,
+                topic,
+                receivedAt,
+                consumptionPhase,
+            )
         }
         if (valueElement !is JsonPrimitive || valueElement.isString) {
             return VrmNotificationTranslation.Ignored(VrmNotificationIgnoreReason.NON_NUMERIC_VALUE)
@@ -128,6 +150,7 @@ class VrmNotificationTranslator(
                 status = DataStatus.CURRENT,
                 topic = topic,
                 receivedAt = receivedAt,
+                consumptionPhase = consumptionPhase,
             ),
         )
     }
@@ -137,6 +160,7 @@ class VrmNotificationTranslator(
         unit: MeasurementUnit,
         topic: String,
         receivedAt: Timestamp,
+        consumptionPhase: String?,
     ): VrmNotificationTranslation = VrmNotificationTranslation.Update(
         LiveMeasurementUpdate(
             dataPoint = dataPoint,
@@ -145,6 +169,7 @@ class VrmNotificationTranslator(
             status = DataStatus.UNAVAILABLE,
             topic = topic,
             receivedAt = receivedAt,
+            consumptionPhase = consumptionPhase,
         ),
     )
 }

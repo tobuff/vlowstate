@@ -113,6 +113,7 @@ class MeasurementRepositoryLiveMergeTest {
         topic: String = "N/portal/device/${point.name}",
         receivedAt: Timestamp = Timestamp.fromMillis(fixedNow + 5_000L),
         status: DataStatus = if (value == null) DataStatus.UNAVAILABLE else DataStatus.CURRENT,
+        consumptionPhase: String? = null,
     ): LiveMeasurementUpdate = LiveMeasurementUpdate(
         dataPoint = point,
         value = value,
@@ -120,6 +121,7 @@ class MeasurementRepositoryLiveMergeTest {
         status = status,
         topic = topic,
         receivedAt = receivedAt,
+        consumptionPhase = consumptionPhase,
     )
 
     @Test
@@ -468,24 +470,228 @@ class MeasurementRepositoryLiveMergeTest {
     }
 
     @Test
-    fun consumptionPhaseUpdateIsIgnoredAndRestTotalRemains() = runBlocking {
+    fun consumptionPhaseUpdatesSumToLiveTotalAndReplaceRest() = runBlocking {
         enqueueInitialLiveFetch()
-        val repository = repository()
+        val cache = InMemoryMeasurementCacheStorage()
+        val repository = repository(cacheStorage = cache)
         assertTrue(repository.refresh(101L) is MeasurementLoadResult.Success)
+        val base = fixedNow + 1_000L
+        val l1 = "N/portal/system/0/Ac/Consumption/L1/Power"
+        val l2 = "N/portal/system/0/Ac/Consumption/L2/Power"
+        val l3 = "N/portal/system/0/Ac/Consumption/L3/Power"
 
-        val applied = repository.applyLiveUpdates(
-            101L,
-            listOf(
-                update(
-                    DataPoint.CONSUMPTION,
-                    123.0,
-                    "N/portal/device/consumption/1/Power",
-                    Timestamp.fromMillis(fixedNow + 1_000L),
+        assertTrue(
+            repository.applyLiveUpdates(
+                101L,
+                listOf(
+                    update(DataPoint.CONSUMPTION, 200.0, l1, Timestamp.fromMillis(base), consumptionPhase = "L1"),
+                    update(DataPoint.CONSUMPTION, 300.0, l2, Timestamp.fromMillis(base + 100L), consumptionPhase = "L2"),
+                    update(DataPoint.CONSUMPTION, 100.0, l3, Timestamp.fromMillis(base + 200L), consumptionPhase = "L3"),
                 ),
             ),
         )
 
-        assertFalse(applied)
+        val consumption = repository.state.value.current!!.snapshot.measurement(DataPoint.CONSUMPTION)
+        assertEquals(600.0, consumption.value!!, 0.0001)
+        assertEquals(MeasurementSource.VRM_MQTT, consumption.source)
+        assertEquals(DataStatus.CURRENT, consumption.status)
+        assertEquals(MeasurementKind.CURRENT, consumption.kind)
+        assertEquals(Timestamp.fromMillis(base + 200L), consumption.receivedAt)
+        assertNull(consumption.timestamp)
+        assertTrue(consumption.sourceCode!!.contains(l1))
+        assertTrue(consumption.sourceCode!!.contains(l2))
+        assertTrue(consumption.sourceCode!!.contains(l3))
+
+        val cached = MeasurementCacheCodec.decode(101L, cache.payloadFor(101L)!!)!!
+        val cachedConsumption = cached.snapshot.measurement(DataPoint.CONSUMPTION)
+        assertEquals(MeasurementSource.VRM_MQTT, cachedConsumption.source)
+        assertEquals(600.0, cachedConsumption.value!!, 0.0001)
+    }
+
+    @Test
+    fun singleConsumptionPhaseBecomesLiveTotal() = runBlocking {
+        enqueueInitialLiveFetch()
+        val repository = repository()
+        assertTrue(repository.refresh(101L) is MeasurementLoadResult.Success)
+
+        assertTrue(
+            repository.applyLiveUpdates(
+                101L,
+                listOf(
+                    update(
+                        DataPoint.CONSUMPTION,
+                        123.5,
+                        "N/portal/system/0/Ac/Consumption/L1/Power",
+                        Timestamp.fromMillis(fixedNow + 1_000L),
+                        consumptionPhase = "L1",
+                    ),
+                ),
+            ),
+        )
+
+        val consumption = repository.state.value.current!!.snapshot.measurement(DataPoint.CONSUMPTION)
+        assertEquals(123.5, consumption.value!!, 0.0001)
+        assertEquals(MeasurementSource.VRM_MQTT, consumption.source)
+    }
+
+    @Test
+    fun unavailableConsumptionPhaseFallsBackToRestInsteadOfPartialSum() = runBlocking {
+        enqueueInitialLiveFetch()
+        val repository = repository()
+        assertTrue(repository.refresh(101L) is MeasurementLoadResult.Success)
+        val base = fixedNow + 1_000L
+        val l1 = "N/portal/system/0/Ac/Consumption/L1/Power"
+        val l2 = "N/portal/system/0/Ac/Consumption/L2/Power"
+        val l3 = "N/portal/system/0/Ac/Consumption/L3/Power"
+
+        assertTrue(
+            repository.applyLiveUpdates(
+                101L,
+                listOf(
+                    update(DataPoint.CONSUMPTION, 200.0, l1, Timestamp.fromMillis(base), consumptionPhase = "L1"),
+                    update(
+                        DataPoint.CONSUMPTION,
+                        null,
+                        l2,
+                        Timestamp.fromMillis(base + 100L),
+                        status = DataStatus.UNAVAILABLE,
+                        consumptionPhase = "L2",
+                    ),
+                ),
+            ),
+        )
+        var consumption = repository.state.value.current!!.snapshot.measurement(DataPoint.CONSUMPTION)
+        assertEquals(810.0, consumption.value!!, 0.0001)
+        assertEquals(MeasurementSource.VRM_REST_LIVE, consumption.source)
+
+        assertFalse(
+            repository.applyLiveUpdates(
+                101L,
+                listOf(
+                    update(
+                        DataPoint.CONSUMPTION,
+                        999.0,
+                        l1,
+                        Timestamp.fromMillis(base - 100L),
+                        consumptionPhase = "L1",
+                    ),
+                ),
+            ),
+        )
+
+        assertTrue(
+            repository.applyLiveUpdates(
+                101L,
+                listOf(
+                    update(DataPoint.CONSUMPTION, 300.0, l2, Timestamp.fromMillis(base + 200L), consumptionPhase = "L2"),
+                    update(DataPoint.CONSUMPTION, 100.0, l3, Timestamp.fromMillis(base + 300L), consumptionPhase = "L3"),
+                ),
+            ),
+        )
+        consumption = repository.state.value.current!!.snapshot.measurement(DataPoint.CONSUMPTION)
+        assertEquals(600.0, consumption.value!!, 0.0001)
+        assertEquals(MeasurementSource.VRM_MQTT, consumption.source)
+    }
+
+    @Test
+    fun newerRestSnapshotReplacesComputedConsumptionUntilNewPhasesArrive() = runBlocking {
+        enqueueInitialLiveFetch()
+        var now = fixedNow
+        val repository = repository(clock = { now })
+        assertTrue(repository.refresh(101L) is MeasurementLoadResult.Success)
+        val base = fixedNow + 1_000L
+        assertTrue(
+            repository.applyLiveUpdates(
+                101L,
+                listOf(
+                    update(
+                        DataPoint.CONSUMPTION,
+                        200.0,
+                        "N/portal/system/0/Ac/Consumption/L1/Power",
+                        Timestamp.fromMillis(base),
+                        consumptionPhase = "L1",
+                    ),
+                    update(
+                        DataPoint.CONSUMPTION,
+                        300.0,
+                        "N/portal/system/0/Ac/Consumption/L2/Power",
+                        Timestamp.fromMillis(base + 100L),
+                        consumptionPhase = "L2",
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            500.0,
+            repository.state.value.current!!.snapshot.measurement(DataPoint.CONSUMPTION).value!!,
+            0.0001,
+        )
+
+        now = fixedNow + 2_000L
+        val updated = """
+            {
+              "success": true,
+              "records": [{
+                "idSite": 101,
+                "name": "Testanlage",
+                "last_timestamp": 1700002900,
+                "extended": [
+                  {"code": "consumption", "rawValue": 820.0, "timestamp": 1700002900}
+                ]
+              }]
+            }
+        """.trimIndent()
+        server.enqueue(installationsResponse(updated))
+        assertTrue(repository.refresh(101L) is MeasurementLoadResult.Success)
+        var consumption = repository.state.value.current!!.snapshot.measurement(DataPoint.CONSUMPTION)
+        assertEquals(820.0, consumption.value!!, 0.0001)
+        assertEquals(MeasurementSource.VRM_REST_LIVE, consumption.source)
+
+        assertTrue(
+            repository.applyLiveUpdates(
+                101L,
+                listOf(
+                    update(
+                        DataPoint.CONSUMPTION,
+                        210.0,
+                        "N/portal/system/0/Ac/Consumption/L1/Power",
+                        Timestamp.fromMillis(now + 1_000L),
+                        consumptionPhase = "L1",
+                    ),
+                    update(
+                        DataPoint.CONSUMPTION,
+                        310.0,
+                        "N/portal/system/0/Ac/Consumption/L2/Power",
+                        Timestamp.fromMillis(now + 1_100L),
+                        consumptionPhase = "L2",
+                    ),
+                ),
+            ),
+        )
+        consumption = repository.state.value.current!!.snapshot.measurement(DataPoint.CONSUMPTION)
+        assertEquals(520.0, consumption.value!!, 0.0001)
+        assertEquals(MeasurementSource.VRM_MQTT, consumption.source)
+    }
+
+    @Test
+    fun consumptionUpdateWithoutPhaseIsIgnored() = runBlocking {
+        enqueueInitialLiveFetch()
+        val repository = repository()
+        assertTrue(repository.refresh(101L) is MeasurementLoadResult.Success)
+
+        assertFalse(
+            repository.applyLiveUpdates(
+                101L,
+                listOf(
+                    update(
+                        DataPoint.CONSUMPTION,
+                        123.0,
+                        "N/portal/device/consumption/1/Power",
+                        Timestamp.fromMillis(fixedNow + 1_000L),
+                    ),
+                ),
+            ),
+        )
         val consumption = repository.state.value.current!!.snapshot.measurement(DataPoint.CONSUMPTION)
         assertEquals(810.0, consumption.value!!, 0.0001)
         assertEquals(MeasurementSource.VRM_REST_LIVE, consumption.source)

@@ -67,6 +67,7 @@ private class LiveLayers(
     val restSeries: MutableMap<DataPoint, MeasurementSeries>,
     val mqttSeries: MutableMap<DataPoint, MeasurementSeries>,
     val mqttSources: MutableMap<DataPoint, String>,
+    val consumptionPhases: MutableMap<String, MeasurementSeries>,
     val fetchedAt: Timestamp,
     val freshnessMaxAgeMillis: Long,
     val unknownCodes: Set<String>,
@@ -95,8 +96,11 @@ private class LiveLayers(
  *   REST-Quelle vorhanden, wird diese angezeigt; sonst bleibt der Wert
  *   „nicht verfügbar“ und wird niemals `0`.
  * - Für PV- und Netzwerte gilt pro Datenpunkt genau eine MQTT-Topic (erste
- *   gültige Topic gewinnt). Verbrauchsphasen werden vorerst ignoriert, damit
- *   kein Teilwert den REST-Gesamtwert ersetzt.
+ *   gültige Topic gewinnt). Beim Verbrauch werden die Phasenwerte (`L1` bis
+ *   `L3`) zusammengeführt: Der Live-Gesamtwert wird nur gebildet, solange
+ *   alle bekannten Phasen gültig sind; fehlt eine Phase oder ist sie nicht
+ *   verfügbar, bleibt der REST-Gesamtwert als Fallback stehen. So wird ein
+ *   Teilwert niemals als Gesamtverbrauch angezeigt.
  */
 class MeasurementRepository(
     private val tokenRepository: TokenRepository,
@@ -250,6 +254,7 @@ class MeasurementRepository(
                         restSeries = mutableMapOf(),
                         mqttSeries = mutableMapOf(),
                         mqttSources = mutableMapOf(),
+                        consumptionPhases = mutableMapOf(),
                         fetchedAt = fallbackTime,
                         freshnessMaxAgeMillis = freshnessMaxAgeMillis,
                         unknownCodes = emptySet(),
@@ -286,21 +291,13 @@ class MeasurementRepository(
 
     private fun applySingleUpdate(layers: LiveLayers, update: LiveMeasurementUpdate): Boolean {
         val point = update.dataPoint
-        // Verbrauchsphasen sind Teilwerte des REST-Gesamtwerts und werden
-        // vorerst nicht als MQTT-Overlay übernommen.
-        if (point == DataPoint.CONSUMPTION) return false
-        if (update.topic.isBlank()) return false
-        if (update.unit != point.unit) return false
-        val status = update.status
-        if (status != DataStatus.CURRENT && status != DataStatus.UNAVAILABLE) return false
-        val value = update.value
-        if (status == DataStatus.CURRENT) {
-            if (value == null || !value.isFinite()) return false
-        } else {
-            if (value != null) return false
+        if (!isValidLiveUpdate(update)) return false
+        if (point == DataPoint.CONSUMPTION) {
+            return applyConsumptionPhaseUpdate(layers, update)
         }
+        val status = update.status
+        val value = update.value
         val receivedAt = update.receivedAt
-        if (receivedAt.epochMillis <= 0L) return false
 
         val rest = layers.restSeries[point]
         if (rest != null && rest.kind != MeasurementKind.CURRENT) return false
@@ -348,6 +345,121 @@ class MeasurementRepository(
         return true
     }
 
+    private fun isValidLiveUpdate(update: LiveMeasurementUpdate): Boolean {
+        if (update.topic.isBlank()) return false
+        if (update.unit != update.dataPoint.unit) return false
+        val status = update.status
+        if (status != DataStatus.CURRENT && status != DataStatus.UNAVAILABLE) return false
+        val value = update.value
+        if (status == DataStatus.CURRENT) {
+            if (value == null || !value.isFinite()) return false
+        } else {
+            if (value != null) return false
+        }
+        return update.receivedAt.epochMillis > 0L
+    }
+
+    private fun applyConsumptionPhaseUpdate(
+        layers: LiveLayers,
+        update: LiveMeasurementUpdate,
+    ): Boolean {
+        val phase = update.consumptionPhase ?: return false
+        if (phase !in CONSUMPTION_PHASES) return false
+        val status = update.status
+        val receivedAt = update.receivedAt
+        val existing = layers.consumptionPhases[phase]
+        val existingReceived = existing?.receivedAt?.epochMillis
+        if (existingReceived != null && existingReceived > receivedAt.epochMillis) return false
+
+        val phaseSeries = MeasurementSeries(
+            dataPoint = DataPoint.CONSUMPTION,
+            sourceCode = update.topic,
+            unit = DataPoint.CONSUMPTION.unit,
+            kind = MeasurementKind.CURRENT,
+            status = status,
+            points = emptyList(),
+            windowSeconds = null,
+            source = MeasurementSource.VRM_MQTT,
+            receivedAt = receivedAt,
+            latestValue = if (status == DataStatus.CURRENT) update.value else null,
+        )
+        if (existing == phaseSeries) return false
+        layers.consumptionPhases[phase] = phaseSeries
+        recomputeConsumptionTotal(layers, restCutoffMillis = null)
+        return true
+    }
+
+    private fun recomputeConsumptionTotal(
+        layers: LiveLayers,
+        restCutoffMillis: Long?,
+    ): Boolean {
+        val previous = layers.mqttSeries[DataPoint.CONSUMPTION]
+        val phases = layers.consumptionPhases.entries.sortedBy { it.key }
+        if (phases.isEmpty()) {
+            if (previous == null) return false
+            layers.mqttSeries.remove(DataPoint.CONSUMPTION)
+            return true
+        }
+
+        val latestReceivedAt = phases
+            .mapNotNull { it.value.receivedAt }
+            .maxByOrNull { it.epochMillis }
+        val allCurrent = phases.all { (_, series) ->
+            series.status == DataStatus.CURRENT &&
+                series.latestValue?.isFinite() == true
+        }
+        val sourceCode = phases
+            .mapNotNull { it.value.sourceCode }
+            .joinToString(",")
+        val total = if (allCurrent && latestReceivedAt != null) {
+            MeasurementSeries(
+                dataPoint = DataPoint.CONSUMPTION,
+                sourceCode = sourceCode,
+                unit = DataPoint.CONSUMPTION.unit,
+                kind = MeasurementKind.CURRENT,
+                status = DataStatus.CURRENT,
+                points = emptyList(),
+                windowSeconds = null,
+                source = MeasurementSource.VRM_MQTT,
+                receivedAt = latestReceivedAt,
+                latestValue = phases.sumOf { it.value.latestValue!! },
+            )
+        } else {
+            MeasurementSeries(
+                dataPoint = DataPoint.CONSUMPTION,
+                sourceCode = sourceCode,
+                unit = DataPoint.CONSUMPTION.unit,
+                kind = MeasurementKind.CURRENT,
+                status = DataStatus.UNAVAILABLE,
+                points = emptyList(),
+                windowSeconds = null,
+                source = MeasurementSource.VRM_MQTT,
+                receivedAt = latestReceivedAt,
+                latestValue = null,
+            )
+        }
+
+        val suppressedByRest = if (restCutoffMillis != null) {
+            latestReceivedAt == null || latestReceivedAt.epochMillis <= restCutoffMillis
+        } else {
+            val rest = layers.restSeries[DataPoint.CONSUMPTION]
+            if (rest != null && isUsable(rest.status)) {
+                val restReceived = rest.receivedAt?.epochMillis ?: layers.fetchedAt.epochMillis
+                latestReceivedAt == null || restReceived > latestReceivedAt.epochMillis
+            } else {
+                false
+            }
+        }
+        if (suppressedByRest) {
+            if (previous == null) return false
+            layers.mqttSeries.remove(DataPoint.CONSUMPTION)
+            return true
+        }
+        if (previous == total) return false
+        layers.mqttSeries[DataPoint.CONSUMPTION] = total
+        return true
+    }
+
     private fun mergeRestSnapshotLocked(
         siteId: Long,
         data: SiteMeasurements,
@@ -357,8 +469,11 @@ class MeasurementRepository(
         val keptMqtt = mutableMapOf<DataPoint, MeasurementSeries>()
         val keptSources = mutableMapOf<DataPoint, String>()
         val existing = layers
+        var consumptionPhases = mutableMapOf<String, MeasurementSeries>()
         if (existing != null && existing.siteId == siteId) {
+            consumptionPhases = existing.consumptionPhases.toMutableMap()
             for ((point, series) in existing.mqttSeries) {
+                if (point == DataPoint.CONSUMPTION) continue
                 if (!isUsable(series.status)) continue
                 val received = series.receivedAt?.epochMillis ?: continue
                 if (received > refreshStartedAt) {
@@ -372,10 +487,12 @@ class MeasurementRepository(
             restSeries = restSeries,
             mqttSeries = keptMqtt,
             mqttSources = keptSources,
+            consumptionPhases = consumptionPhases,
             fetchedAt = data.fetchedAt,
             freshnessMaxAgeMillis = data.freshnessMaxAgeMillis,
             unknownCodes = data.snapshot.unknownCodes,
         )
+        recomputeConsumptionTotal(mergedLayers, restCutoffMillis = refreshStartedAt)
         layers = mergedLayers
         val effective = buildSiteMeasurements(mergedLayers)
         _state.update { state ->
@@ -436,6 +553,7 @@ class MeasurementRepository(
             restSeries = rest,
             mqttSeries = mqtt,
             mqttSources = sources,
+            consumptionPhases = mutableMapOf(),
             fetchedAt = data.fetchedAt,
             freshnessMaxAgeMillis = data.freshnessMaxAgeMillis,
             unknownCodes = data.snapshot.unknownCodes,
@@ -680,5 +798,6 @@ class MeasurementRepository(
 
     companion object {
         const val DEFAULT_FRESHNESS_MAX_AGE_MILLIS: Long = 45L * 60L * 1000L
+        private val CONSUMPTION_PHASES = setOf("L1", "L2", "L3")
     }
 }
