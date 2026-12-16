@@ -1,0 +1,17 @@
+{
+  "success": true,
+  "records": {
+    "bs": [[1700000100000, 55.2, 54, 56]],
+    "total_consumption": [[1700000100000, 0.195]],
+    "total_solar_yield": [[1700000100000, 0.362]],
+    "grid_history_from": [[1700000100000, 0.01], [1700001000000, 0.0]],
+    "grid_history_to": false
+  },
+  "totals": {
+    "bs": 55.2,
+    "total_consumption": 0.195,
+    "total_solar_yield": 0.362,
+    "grid_history_from": 0.01,
+    "grid_history_to": 0
+  }
+}

@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 tobuff
+
+package io.github.tobuff.vlowstate.domain.model
+
+/** Absoluter Zeitpunkt, intern einheitlich in Millisekunden seit der UNIX-Epoche. */
+data class Timestamp(val epochMillis: Long) {
+    companion object {
+        fun fromMillis(millis: Long): Timestamp = Timestamp(millis)
+
+        fun fromSeconds(seconds: Long): Timestamp = Timestamp(seconds * 1000L)
+    }
+}
+
+enum class MeasurementUnit(val symbol: String) {
+    PERCENT("%"),
+    WATT("W"),
+    KILOWATT_HOUR("kWh"),
+}
+
+enum class DataStatus {
+    /** Gültiger Wert innerhalb des vorgesehenen Aktualitätsfensters. */
+    CURRENT,
+
+    /** Gültiger Wert, aber älter als das erlaubte Aktualitätsfenster. */
+    STALE,
+
+    /** Datenpunkt nicht vorhanden (fehlender Schlüssel, `false`, `null`, leere Reihe). */
+    UNAVAILABLE,
+
+    /** Datenpunkt oder Antwortfeld ist nicht bekannt/abgebildet. */
+    UNKNOWN,
+
+    /** Wert oder Reihe ist vorhanden, aber fehlerhaft/nicht lesbar. */
+    INVALID,
+}
+
+enum class MeasurementKind {
+    /** Momentanwert, z. B. aus Anlagen-/Gerätedaten. */
+    CURRENT,
+
+    /** Von VRM gelieferter Mittelwert eines 15-Minuten-Fensters. */
+    AVERAGE_15_MIN,
+
+    /** Letzter verfügbarer Wert, wenn kein Mittelwert gebildet werden kann. */
+    LAST_VALUE,
+}
+
+/**
+ * Bekannte, in `docs/api-spezifikation.md` bestätigte Datenpunkte.
+ *
+ * - [GRID_IMPORT_ENERGY] (`grid_history_from`): vom Netz bezogene Energie je
+ *   15-Minuten-Bucket in kWh – reiner Netzbezug.
+ * - [GRID_EXPORT_ENERGY] (`grid_history_to`): ins Netz eingespeiste Energie je
+ *   15-Minuten-Bucket in kWh.
+ * - [GRID_NET_POWER] (`from_to_grid`, alternativ `grid_meter`): vorzeichen-
+ *   behafteter Netto-Netzfluss in W (positiv = Bezug, negativ = Einspeisung).
+ *   Dies ist ausdrücklich kein reiner Netzbezug und wird nicht in
+ *   [GRID_IMPORT_ENERGY] umgerechnet.
+ */
+enum class DataPoint(
+    val unit: MeasurementUnit,
+    val apiCodes: List<String>,
+) {
+    BATTERY_SOC(MeasurementUnit.PERCENT, listOf("bs")),
+    PV_POWER(MeasurementUnit.WATT, listOf("solar_yield", "Pdc")),
+    CONSUMPTION(MeasurementUnit.WATT, listOf("consumption", "ac_loads")),
+    GRID_IMPORT_ENERGY(MeasurementUnit.KILOWATT_HOUR, listOf("grid_history_from")),
+    GRID_EXPORT_ENERGY(MeasurementUnit.KILOWATT_HOUR, listOf("grid_history_to")),
+    GRID_NET_POWER(MeasurementUnit.WATT, listOf("from_to_grid", "grid_meter"));
+
+    companion object {
+        fun fromApiCode(code: String): DataPoint? =
+            entries.firstOrNull { code in it.apiCodes }
+    }
+}
+
+/** Einzelner Zeitreihenpunkt aus den VRM-Statistiken. */
+data class MeasurementPoint(
+    val timestamp: Timestamp,
+    val mean: Double,
+    val min: Double? = null,
+    val max: Double? = null,
+)
+
+/**
+ * Einzelner Messwert inklusive Einheit, Zeitbezug, Art und Status.
+ * Fehlende oder fehlerhafte Werte haben niemals einen Zahlenwert (insbesondere
+ * nicht `0`); `0.0` bleibt ein gültiger Messwert.
+ */
+data class Measurement(
+    val dataPoint: DataPoint,
+    val value: Double?,
+    val unit: MeasurementUnit,
+    val timestamp: Timestamp?,
+    val kind: MeasurementKind,
+    val status: DataStatus,
+    val min: Double? = null,
+    val max: Double? = null,
+    val sourceCode: String? = null,
+    val windowSeconds: Long? = null,
+) {
+    init {
+        val valid = status == DataStatus.CURRENT || status == DataStatus.STALE
+        if (valid) {
+            require(value != null && value.isFinite()) {
+                "Gültige Messwerte müssen einen endlichen Zahlenwert haben"
+            }
+        } else {
+            require(value == null) {
+                "Nicht verfügbare, unbekannte oder fehlerhafte Messwerte dürfen keinen Wert haben"
+            }
+        }
+    }
+
+    companion object {
+        fun unavailable(
+            dataPoint: DataPoint,
+            kind: MeasurementKind,
+            sourceCode: String? = null,
+            windowSeconds: Long? = null,
+        ): Measurement = Measurement(
+            dataPoint = dataPoint,
+            value = null,
+            unit = dataPoint.unit,
+            timestamp = null,
+            kind = kind,
+            status = DataStatus.UNAVAILABLE,
+            sourceCode = sourceCode,
+            windowSeconds = windowSeconds,
+        )
+    }
+}
+
+/** Ausgewertete Zeitreihe eines Datenpunkts mit erkanntem Status. */
+data class MeasurementSeries(
+    val dataPoint: DataPoint,
+    val sourceCode: String?,
+    val unit: MeasurementUnit,
+    val kind: MeasurementKind,
+    val status: DataStatus,
+    val points: List<MeasurementPoint> = emptyList(),
+    val windowSeconds: Long? = null,
+) {
+    fun latest(): Measurement {
+        if (status != DataStatus.CURRENT && status != DataStatus.STALE) {
+            return Measurement(
+                dataPoint = dataPoint,
+                value = null,
+                unit = unit,
+                timestamp = null,
+                kind = kind,
+                status = status,
+                sourceCode = sourceCode,
+                windowSeconds = windowSeconds,
+            )
+        }
+        val latestPoint = points.maxByOrNull { it.timestamp.epochMillis }
+        if (latestPoint == null) {
+            return Measurement.unavailable(dataPoint, kind, sourceCode, windowSeconds)
+        }
+        return Measurement(
+            dataPoint = dataPoint,
+            value = latestPoint.mean,
+            unit = unit,
+            timestamp = latestPoint.timestamp,
+            kind = kind,
+            status = status,
+            min = latestPoint.min,
+            max = latestPoint.max,
+            sourceCode = sourceCode,
+            windowSeconds = windowSeconds,
+        )
+    }
+
+    fun withFreshness(nowEpochMillis: Long, maxAgeMillis: Long): MeasurementSeries {
+        require(maxAgeMillis >= 0L)
+        if (status != DataStatus.CURRENT) return this
+        val latestPoint = points.maxByOrNull { it.timestamp.epochMillis } ?: return this
+        val ageMillis = nowEpochMillis - latestPoint.timestamp.epochMillis
+        return if (ageMillis > maxAgeMillis) {
+            copy(status = DataStatus.STALE)
+        } else {
+            this
+        }
+    }
+}
+
+/**
+ * Übersetzte Stats-Antwort mit allen bekannten Datenpunkten und den nicht
+ * abgebildeten Codes der API-Antwort.
+ */
+data class MeasurementSnapshot(
+    val series: Map<DataPoint, MeasurementSeries>,
+    val unknownCodes: Set<String> = emptySet(),
+) {
+    fun measurement(dataPoint: DataPoint): Measurement =
+        series[dataPoint]?.latest()
+            ?: Measurement.unavailable(dataPoint, MeasurementKind.AVERAGE_15_MIN)
+
+    fun measurements(): Map<DataPoint, Measurement> =
+        DataPoint.entries.associateWith { measurement(it) }
+
+    fun statusForCode(code: String): DataStatus {
+        val dataPoint = DataPoint.fromApiCode(code)
+        if (dataPoint != null) return measurement(dataPoint).status
+        return if (code in unknownCodes) DataStatus.UNKNOWN else DataStatus.UNAVAILABLE
+    }
+
+    fun withFreshness(nowEpochMillis: Long, maxAgeMillis: Long): MeasurementSnapshot {
+        require(maxAgeMillis >= 0L)
+        return copy(
+            series = series.mapValues { (_, s) ->
+                s.withFreshness(nowEpochMillis, maxAgeMillis)
+            },
+        )
+    }
+}
+
+/** Interne Anlage, unabhängig vom VRM-DTO. */
+data class Installation(
+    val id: Long,
+    val name: String,
+    val accessLevel: Int? = null,
+    val timezone: String? = null,
+    val lastDataTimestamp: Timestamp? = null,
+    val hasMains: Boolean? = null,
+    val hasGenerator: Boolean? = null,
+)

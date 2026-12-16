@@ -91,13 +91,31 @@ Hinweis: In dieser Umgebung sind JDK/SDK/Gradle unter `.tools/` außerhalb des R
 - Token-Verwaltung (ersetzen/löschen) bleibt über die Anlagenansicht erreichbar.
 - Tests: JVM-Unit-Tests mit MockWebServer für GET-Pfad/Header, Mehrfachanlagen, leere Liste, 401/403, Token-Redaktion, Persistenz der Standardanlage über Neustart, Anlagenwechsel, ungültige/stale Auswahl sowie eine statische Prüfung auf fehlende feste Site-IDs im Quellcode. Die echte Darstellung auf Geräten (Scrollen mit Tastatur, Anlagenwechsel, Neustart) ist manuell zu prüfen.
 
+## Datenmodell und Datenpunkt-Erkennung (Etappe 7)
+
+- Paket `io.github.tobuff.vlowstate.domain.model` mit `Installation`, `Measurement`, `MeasurementSeries`, `MeasurementPoint`, `MeasurementSnapshot`, `DataPoint`, `MeasurementUnit`, `MeasurementKind`, `DataStatus` und `Timestamp`. Zeitstempel werden intern einheitlich in Millisekunden gehalten; `Timestamp.fromSeconds` und `Timestamp.fromMillis` trennen die in der API bestätigten Einheiten (`/installations?extended=1` in Sekunden, `/stats` in Millisekunden) explizit.
+- `DataStatus` unterscheidet `CURRENT`, `STALE`, `UNAVAILABLE`, `UNKNOWN` und `INVALID`. Fehlende Schlüssel, `false`, `null` und leere Reihen ergeben `UNAVAILABLE` mit `value = null` und werden niemals zu `0`; `0.0` bleibt ein gültiger Wert. Unbekannte Codes werden ohne Absturz als `UNKNOWN` erfasst. Vorhandene, aber nicht lesbare Werte oder Reihen werden `INVALID`. `Measurement` erzwingt per `init`, dass gültige Werte einen endlichen Zahlenwert und nicht verfügbare/ungültige Werte keinen Wert haben.
+- `MeasurementKind` trennt Momentanwert (`CURRENT`), von VRM gelieferten 15-Minuten-Mittelwert (`AVERAGE_15_MIN`, mit `windowSeconds = 900`) und letzten verfügbaren Wert (`LAST_VALUE`). Der Zeitstempel eines Stats-Punkts ist der Beginn des 15-Minuten-Fensters.
+- Veraltete Werte werden über `MeasurementSnapshot.withFreshness(nowEpochMillis, maxAgeMillis)` markiert. Das Aktualitätsfenster wird vom Aufrufer festgelegt (keine fest verdrahtete Annahme in der Übersetzung); `STALE` behält Wert und Zeitstempel.
+- `VrmStatsTranslator` übersetzt rohe Stats-Antworten ausschließlich lesend in das Modell und unterstützt sowohl das Objekt-Schema (`type=venus`/`live_feed`) als auch instanzgruppierte Arrays (`show_instance`). Erkannte Codes sind ausschließlich in `docs/api-spezifikation.md` bestätigte Codes:
+  - Batterie-SoC: `bs` (%)
+  - PV-Leistung: `solar_yield`, falls verfügbar sonst `Pdc` (W)
+  - Verbrauch: `consumption`, falls verfügbar sonst `ac_loads` (W)
+  - Netzbezug: `grid_history_from` (kWh je 15-Minuten-Bucket, reine Bezugsenergie)
+  - Netzeinspeisung: `grid_history_to` (kWh je 15-Minuten-Bucket)
+  - Netto-Netzleistung: `from_to_grid`, falls verfügbar sonst `grid_meter` (W, vorzeichenbehaftet: positiv = Bezug, negativ = Einspeisung)
+- Netzbezug (`grid_history_from`) und Netto-Netzleistung (`from_to_grid`/`grid_meter`) sind getrennte `DataPoint`-Werte mit unterschiedlichen Einheiten und werden niemals ineinander umgerechnet. Ein negatives Vorzeichen der Netto-Netzleistung bleibt erhalten.
+- Derselbe Code in mehreren Instanzgruppen ist ohne weitere Semantik nicht eindeutig auswertbar und wird als `INVALID` behandelt.
+- `VrmInstallation.toDomain()` übersetzt die Anlagenliste in das interne Modell (`timezone`, `last_timestamp` in Sekunden, `hasMains`, `hasGenerator`); `InstallationCoordinator` und die Anlagenansicht verwenden nur noch das Domain-Modell. `VrmInstallation` bleibt ein reines API-DTO.
+- Tests: anonymisierte Fixtures unter `app/src/test/resources/fixtures/` (`stats_venus_15min.json`, `stats_live_feed_15min.json`, `stats_instances.json`, `installations_extended.json`) sowie Unit-Tests für Einheiten, Vorzeichen, `false`/`null`/fehlende Werte, echte Nullwerte, unbekannte Codes, fehlerhafte Werte, kaputtes JSON, API-Fehler, Instanzgruppen, unterschiedliche Anlagenkonfigurationen, Aktualitätsstatus und Sekunden-/Millisekunden-Zeitstempel.
+
 ## CI (Etappe 3)
 
 - GitHub-Actions-Workflow `.github/workflows/ci.yml` läuft bei Push und Pull Request.
 - Schritte: JDK 17 (Temurin), Android-SDK 35 mit Build-Tools 35.0.0, Debug-Build (`:app:assembleDebug`), Unit-Tests (`:app:testDebugUnitTest`), Android Lint (`:app:lintDebug`).
 - Keine Release-Signatur, keine Secrets, keine produktiven Zugangsdaten; Workflow-Berechtigungen auf `contents: read` beschränkt.
 - Schlägt ein Schritt fehl, endet der Job mit Fehlerstatus.
-- Unit-Tests sind seit Etappe 4/5/6 vorhanden: VRM-API-Client, Token-Verwaltung, Anlagenverwaltung sowie Manifest- und Backup-Regeln.
+- Unit-Tests sind seit Etappe 4/5/6/7 vorhanden: VRM-API-Client, Token-Verwaltung, Anlagenverwaltung, Datenmodell/Übersetzung sowie Manifest- und Backup-Regeln.
 
 ## Sicherheitsgrundsatz
 

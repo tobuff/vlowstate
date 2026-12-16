@@ -8,7 +8,8 @@ import io.github.tobuff.vlowstate.data.token.TokenRepository
 import io.github.tobuff.vlowstate.data.vrm.VrmApiClient
 import io.github.tobuff.vlowstate.data.vrm.VrmApiError
 import io.github.tobuff.vlowstate.data.vrm.VrmApiResult
-import io.github.tobuff.vlowstate.data.vrm.VrmInstallation
+import io.github.tobuff.vlowstate.data.vrm.toDomain
+import io.github.tobuff.vlowstate.domain.model.Installation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -25,7 +26,7 @@ enum class InstallationLoadError {
 }
 
 sealed interface InstallationsLoadResult {
-    data class Success(val installations: List<VrmInstallation>) : InstallationsLoadResult
+    data class Success(val installations: List<Installation>) : InstallationsLoadResult
     data class Failure(val error: InstallationLoadError) : InstallationsLoadResult
 }
 
@@ -70,7 +71,9 @@ class InstallationCoordinator(
 
         try {
             when (val result = client.getInstallations(user.id)) {
-                is VrmApiResult.Success -> InstallationsLoadResult.Success(result.value)
+                is VrmApiResult.Success -> InstallationsLoadResult.Success(
+                    result.value.map { it.toDomain() },
+                )
                 is VrmApiResult.Failure -> InstallationsLoadResult.Failure(
                     result.error.toLoadError(),
                 )
@@ -80,10 +83,10 @@ class InstallationCoordinator(
         }
     }
 
-    suspend fun resolveSelection(installations: List<VrmInstallation>): Long? =
+    suspend fun resolveSelection(installations: List<Installation>): Long? =
         withContext(Dispatchers.IO) {
             val saved = selectedSiteId() ?: return@withContext null
-            if (installations.any { it.idSite == saved }) {
+            if (installations.any { it.id == saved }) {
                 saved
             } else {
                 runCatching { selectionStorage.clearSelectedSiteId() }

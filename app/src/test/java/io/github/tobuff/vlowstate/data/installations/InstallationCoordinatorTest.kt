@@ -7,7 +7,8 @@ import io.github.tobuff.vlowstate.data.token.FakeTokenCipher
 import io.github.tobuff.vlowstate.data.token.InMemoryTokenStorage
 import io.github.tobuff.vlowstate.data.token.TokenRepository
 import io.github.tobuff.vlowstate.data.vrm.VrmApiClient
-import io.github.tobuff.vlowstate.data.vrm.VrmInstallation
+import io.github.tobuff.vlowstate.domain.model.Installation
+import io.github.tobuff.vlowstate.domain.model.Timestamp
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -104,6 +105,9 @@ class InstallationCoordinatorTest {
         .setResponseCode(200)
         .setBody(body)
 
+    private fun fixture(name: String): String =
+        checkNotNull(javaClass.getResource("/fixtures/$name")) { "Fixture fehlt: $name" }.readText()
+
     private val twoInstallationsBody = """
         {
           "success": true,
@@ -126,8 +130,8 @@ class InstallationCoordinatorTest {
         assertTrue(result is InstallationsLoadResult.Success)
         val installations = (result as InstallationsLoadResult.Success).installations
         assertEquals(2, installations.size)
-        assertEquals(VrmInstallation(101, "Anlage A", 1), installations[0])
-        assertEquals(VrmInstallation(202, "Anlage B", 3), installations[1])
+        assertEquals(Installation(101, "Anlage A", accessLevel = 1), installations[0])
+        assertEquals(Installation(202, "Anlage B", accessLevel = 3), installations[1])
         assertFalse(result.toString().contains(token))
 
         val meRequest = server.takeRequest()
@@ -140,6 +144,25 @@ class InstallationCoordinatorTest {
         assertEquals("/users/123456/installations?extended=1", listRequest.path)
         assertEquals("Token $token", listRequest.getHeader("x-authorization"))
         assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun load_mapsExtendedInstallationFieldsToDomainModel() = runBlocking {
+        server.enqueue(meResponse())
+        server.enqueue(installationsResponse(fixture("installations_extended.json")))
+        val coordinator = coordinator(tokenRepository(), InMemoryInstallationSelectionStorage())
+
+        val result = coordinator.loadInstallations()
+
+        assertTrue(result is InstallationsLoadResult.Success)
+        val site = (result as InstallationsLoadResult.Success).installations.single()
+        assertEquals(101L, site.id)
+        assertEquals("Beispielanlage", site.name)
+        assertEquals(3, site.accessLevel)
+        assertEquals("Europe/Berlin", site.timezone)
+        assertEquals(Timestamp.fromSeconds(1700000000L), site.lastDataTimestamp)
+        assertEquals(true, site.hasMains)
+        assertEquals(false, site.hasGenerator)
     }
 
     @Test
@@ -279,8 +302,8 @@ class InstallationCoordinatorTest {
     @Test
     fun resolveSelection_keepsValidAndClearsStaleSelection() = runBlocking {
         val installations = listOf(
-            VrmInstallation(101, "Anlage A"),
-            VrmInstallation(202, "Anlage B"),
+            Installation(101, "Anlage A"),
+            Installation(202, "Anlage B"),
         )
         val storage = InMemoryInstallationSelectionStorage(value = 202L)
         val coordinator = coordinator(tokenRepository(), storage)

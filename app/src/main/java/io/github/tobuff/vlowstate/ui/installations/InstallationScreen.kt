@@ -37,13 +37,13 @@ import io.github.tobuff.vlowstate.R
 import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
 import io.github.tobuff.vlowstate.data.installations.InstallationLoadError
 import io.github.tobuff.vlowstate.data.installations.InstallationsLoadResult
-import io.github.tobuff.vlowstate.data.vrm.VrmInstallation
+import io.github.tobuff.vlowstate.domain.model.Installation
 import kotlinx.coroutines.launch
 
 private sealed interface InstallationUiState {
     data object Loading : InstallationUiState
     data class Loaded(
-        val installations: List<VrmInstallation>,
+        val installations: List<Installation>,
         val selectedSiteId: Long?,
     ) : InstallationUiState
     data class Error(val error: InstallationLoadError) : InstallationUiState
@@ -209,7 +209,7 @@ private fun ErrorContent(
 
 @Composable
 private fun LoadedContent(
-    installations: List<VrmInstallation>,
+    installations: List<Installation>,
     selectedSiteId: Long?,
     busy: Boolean,
     onSelect: (Long) -> Unit,
@@ -248,18 +248,18 @@ private fun LoadedContent(
     }
 
     installations.forEach { installation ->
-        val isSelected = installation.idSite == selectedSiteId
+        val isSelected = installation.id == selectedSiteId
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(enabled = !busy) { onSelect(installation.idSite) }
+                .clickable(enabled = !busy) { onSelect(installation.id) }
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RadioButton(
                 selected = isSelected,
                 enabled = !busy,
-                onClick = { onSelect(installation.idSite) },
+                onClick = { onSelect(installation.id) },
             )
             Column(modifier = Modifier.padding(start = 8.dp)) {
                 Text(

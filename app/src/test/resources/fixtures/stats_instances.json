@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "records": [
+    {
+      "instance": 0,
+      "stats": {
+        "bs": [[1700000100000, 55.2, 54, 56]],
+        "from_to_grid": [[1700000100000, 34.8]]
+      }
+    },
+    {
+      "instance": 40,
+      "stats": {
+        "grid_meter": [[1700000100000, 35.2]],
+        "unknown_instance_code": [[1700000100000, 7]]
+      }
+    }
+  ],
+  "totals": [
+    {"instance": 0, "totals": {"bs": 55.2, "from_to_grid": 34.8}},
+    {"instance": 40, "totals": {"grid_meter": 35.2}}
+  ]
+}

@@ -52,6 +52,10 @@ data class VrmInstallation(
     val idSite: Long,
     val name: String = "",
     val accessLevel: Int? = null,
+    val timezone: String? = null,
+    @SerialName("last_timestamp") val lastTimestamp: Long? = null,
+    val hasMains: Int? = null,
+    val hasGenerator: Int? = null,
 )
 
 @Serializable

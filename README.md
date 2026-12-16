@@ -20,7 +20,7 @@ Vlowstate ist eine reine Monitoring-App: Sie liest Daten und zeigt sie an. Es we
 
 ## Status
 
-Etappe 0 (Projektgerüst), Etappe 1 (API-Recherche, siehe `docs/api-spezifikation.md` und `docs/f-droid-anforderungen.md`), Etappe 2 (minimales Android-Projekt), Etappe 3 (CI), Etappe 4 (isolierter VRM-API-Client mit `GET /users/me` und Unit-Tests), Etappe 5 (Token-Einrichtung, Validierung, AES-GCM-Verschlüsselung über Android Keystore, Ersetzen/Löschen und Backup-Ausschluss) und Etappe 6 (dynamische Anlagenliste über `GET /users/{idUser}/installations?extended=1`, Anlagenauswahl, persistierte Standardanlage und Anlagenwechsel) sind umgesetzt. Das Dashboard folgt in einer der nächsten Etappen.
+Etappe 0 (Projektgerüst), Etappe 1 (API-Recherche, siehe `docs/api-spezifikation.md` und `docs/f-droid-anforderungen.md`), Etappe 2 (minimales Android-Projekt), Etappe 3 (CI), Etappe 4 (isolierter VRM-API-Client mit `GET /users/me` und Unit-Tests), Etappe 5 (Token-Einrichtung, Validierung, AES-GCM-Verschlüsselung über Android Keystore, Ersetzen/Löschen und Backup-Ausschluss) Etappe 6 (dynamische Anlagenliste über `GET /users/{idUser}/installations?extended=1`, Anlagenauswahl, persistierte Standardanlage und Anlagenwechsel) und Etappe 7 (generisches Datenmodell für Anlage, Messwert, Einheit, Zeitstempel und Datenstatus sowie Übersetzung und dynamische Erkennung der Stats-Datenpunkte) sind umgesetzt. Der erste Live-Datenabruf und das Dashboard folgen in den nächsten Etappen.
 
 Die Entwicklung erfolgt in kleinen, einzeln freizugebenden Etappen. Die verbindliche Roadmap liegt im Projektarchiv des Auftraggebers.
 

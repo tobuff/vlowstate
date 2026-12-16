@@ -1,0 +1,29 @@
+{
+  "success": true,
+  "records": [
+    {
+      "idSite": 101,
+      "name": "Beispielanlage",
+      "accessLevel": 3,
+      "timezone": "Europe/Berlin",
+      "timezone_offset": 3600,
+      "last_timestamp": 1700000000,
+      "current_time": "12:00",
+      "hasMains": 1,
+      "hasGenerator": 0,
+      "extended": [
+        {
+          "idDataAttribute": 144,
+          "code": "bs",
+          "dataType": "float",
+          "description": "Battery SOC",
+          "formatWithUnit": "%.1F %%",
+          "rawValue": "55",
+          "formattedValue": "55.0 %",
+          "instance": "0",
+          "timestamp": "1700000000"
+        }
+      ]
+    }
+  ]
+}
