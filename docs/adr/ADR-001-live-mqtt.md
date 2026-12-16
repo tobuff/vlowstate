@@ -1,6 +1,6 @@
 # ADR-001: Live-Messwerte über Victron Cloud MQTT
 
-**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026); Umsetzung des isolierten Clients in Neuer Etappe D (16. Dezember 2026)
+**Status:** Angenommen (Neue Etappe C, 16. Dezember 2026); Umsetzung des isolierten Clients in Neuer Etappe D und der Repository-Integration in Neuer Etappe E (16. Dezember 2026)
 
 **Gültig für:** Etappen D–I der Anweisung „Live-MQTT“
 
@@ -196,3 +196,12 @@ Wegen des nicht möglichen `Monitor Only`-Tests in Etappe B wird **kein** `R/<po
 ## 8. Umsetzungsstand Neue Etappe D
 
 Der isolierte Client ist im Paket `data.live` umgesetzt: `VrmMqttConfig`, `LiveBackoff`, `VrmMqttTls` (Ressource `res/raw/venus_ca.crt`), `VrmMqttTransport`/`VrmMqttConnectionConfig`/`VrmMqttCredentials`, `PahoVrmMqttTransport` (Paho 1.2.5, MQTT 3.1.1, QoS 0, Clean Session, kein Auto-Reconnect), `VrmNotificationTopicParser`, `VrmNotificationTranslator`, `VrmRestLiveConnectionResolver` und `ForegroundLiveCoordinator`. Die öffentliche Transport-API enthält keine Publish- und keine GX-Keep-alive-Methode; `foregroundLiveCoordinator` ist als app-weite Instanz in `VlowstateApplication` vorhanden, aber noch nicht an UI-Lifecycle oder Repository-Live-Eingang angeschlossen (Etappen E–G). Der REST-Snapshot wird über den bestehenden `MeasurementRepository.refresh(siteId)`-Pfad angestoßen. Details und Testumfang stehen in `docs/technische-entscheidungen.md`.
+
+## 9. Umsetzungsstand Neue Etappe E
+
+Die Repository-Integration ist umgesetzt:
+
+- **Domain und Cache:** `MeasurementSource` (`VRM_REST_LIVE`, `VRM_MQTT`, `VRM_STATS`), `source`/`receivedAt` auf `Measurement` und `MeasurementSeries` sowie `latestValue` für zeitstempellose MQTT-Werte. MQTT-Werte lassen `timestamp` `null`; REST-Werte setzen `receivedAt = fetchedAt` und behalten ihren VRM-Messzeitpunkt. Der Cache ist auf Version 3 erweitert; Version-2-Daten werden ausschließlich als `VRM_REST_LIVE` migriert oder bei Inkonsistenz verworfen. Es werden keine Zugangsdaten gespeichert.
+- **Merge in `MeasurementRepository`:** Getrennte REST-/MQTT-Schichten pro Anlage und `applyLiveUpdates(siteId, updates)` mit Anlagen-/Auswahlprüfung. Ein gültiger MQTT-Wert ersetzt einen älteren REST-Wert; ein REST-Snapshot bewahrt gültige MQTT-Werte mit `receivedAt` nach Beginn des Abrufs und ersetzt ältere. MQTT `UNAVAILABLE` fällt auf eine gültige REST-Quelle zurück oder bleibt `UNAVAILABLE` ohne Wert (nie `0`). `AVERAGE_15_MIN` bleibt unberührt. `CONSUMPTION`-Phasenupdates sind konservativ deaktiviert; für PV/Netz gewinnt pro Datenpunkt die erste gültige Topic (keine Aufsummierung).
+- **Anbindung:** `ForegroundLiveCoordinator` liefert die `siteId` an den Update-Callback; `VlowstateApplication` leitet Updates an `MeasurementRepository.applyLiveUpdates` weiter. UI-Lifecycle, Statusanzeige und das Entfernen der REST-Polling-Schleife bleiben Etappe F/G.
+- **Tests:** Neue Suite `MeasurementRepositoryLiveMergeTest`, erweiterte `MeasurementCacheTest` und `ForegroundLiveCoordinatorTest` mit `siteId`-Prüfung. Etappe-E-Abschlusslauf: 187 Tests in 20 Suites, 0 Fehler, 0 übersprungen; `assembleDebug`/`lintDebug` erfolgreich (0 Errors, 10 bekannte Warnungen). Echte Geräte-/TLS-/Token-Prüfung steht mangels Gerät/Emulator weiterhin aus.

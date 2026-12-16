@@ -4,6 +4,7 @@
 package io.github.tobuff.vlowstate.data.measurements
 
 import io.github.tobuff.vlowstate.data.installations.InstallationSelectionStorage
+import io.github.tobuff.vlowstate.data.live.LiveMeasurementUpdate
 import io.github.tobuff.vlowstate.data.token.TokenLoadResult
 import io.github.tobuff.vlowstate.data.token.TokenRepository
 import io.github.tobuff.vlowstate.data.vrm.VrmApiClient
@@ -11,6 +12,12 @@ import io.github.tobuff.vlowstate.data.vrm.VrmApiError
 import io.github.tobuff.vlowstate.data.vrm.VrmApiResult
 import io.github.tobuff.vlowstate.data.vrm.VrmInstallation
 import io.github.tobuff.vlowstate.data.vrm.VrmLiveMeasurementsTranslator
+import io.github.tobuff.vlowstate.domain.model.DataPoint
+import io.github.tobuff.vlowstate.domain.model.DataStatus
+import io.github.tobuff.vlowstate.domain.model.MeasurementKind
+import io.github.tobuff.vlowstate.domain.model.MeasurementSeries
+import io.github.tobuff.vlowstate.domain.model.MeasurementSnapshot
+import io.github.tobuff.vlowstate.domain.model.MeasurementSource
 import io.github.tobuff.vlowstate.domain.model.SiteMeasurements
 import io.github.tobuff.vlowstate.domain.model.Timestamp
 import kotlinx.coroutines.CancellationException
@@ -55,6 +62,16 @@ data class MeasurementRepositoryState(
     val lastUpdatedAt: Timestamp? = null,
 )
 
+private class LiveLayers(
+    val siteId: Long,
+    val restSeries: MutableMap<DataPoint, MeasurementSeries>,
+    val mqttSeries: MutableMap<DataPoint, MeasurementSeries>,
+    val mqttSources: MutableMap<DataPoint, String>,
+    val fetchedAt: Timestamp,
+    val freshnessMaxAgeMillis: Long,
+    val unknownCodes: Set<String>,
+)
+
 /**
  * Gemeinsame Datenquelle für aktuelle Messwerte einer ausgewählten Anlage.
  *
@@ -67,6 +84,19 @@ data class MeasurementRepositoryState(
  *
  * Pro Anlage läuft höchstens ein Abruf gleichzeitig; parallele Aufrufer
  * warten auf dasselbe Ergebnis, statt doppelte Requests zu erzeugen.
+ *
+ * MQTT-Updates werden als eigene Schicht über die REST-Basis gelegt:
+ * - Ein gültiger MQTT-Wert ersetzt einen älteren REST-Wert desselben
+ *   Datenpunkts, ohne andere Punkte zu verändern.
+ * - Ein REST-Snapshot überschreibt keinen MQTT-Wert, der nach Beginn des
+ *   Snapshots empfangen wurde; ältere MQTT-Werte werden durch den neuen
+ *   Snapshot ersetzt.
+ * - MQTT „nicht verfügbar“ entfernt nur die MQTT-Quelle. Ist eine gültige
+ *   REST-Quelle vorhanden, wird diese angezeigt; sonst bleibt der Wert
+ *   „nicht verfügbar“ und wird niemals `0`.
+ * - Für PV- und Netzwerte gilt pro Datenpunkt genau eine MQTT-Topic (erste
+ *   gültige Topic gewinnt). Verbrauchsphasen werden vorerst ignoriert, damit
+ *   kein Teilwert den REST-Gesamtwert ersetzt.
  */
 class MeasurementRepository(
     private val tokenRepository: TokenRepository,
@@ -79,6 +109,10 @@ class MeasurementRepository(
     private val mutex = Mutex()
     private var inFlightSiteId: Long? = null
     private var inFlight: CompletableDeferred<MeasurementLoadResult>? = null
+
+    private val layersLock = Any()
+    private val cacheWriteLock = Any()
+    private var layers: LiveLayers? = null
 
     @Volatile
     private var cachedUserId: Long? = null
@@ -127,7 +161,8 @@ class MeasurementRepository(
         // immer neu gegen die aktuelle Uhrzeit bewertet.
         restoreCachedIfNeeded(siteId)
         _state.update { it.copy(isLoading = true, error = null) }
-        val result = try {
+        val refreshStartedAt = clock()
+        val rawResult = try {
             performRefresh(siteId)
         } catch (e: CancellationException) {
             withContext(NonCancellable) {
@@ -139,20 +174,16 @@ class MeasurementRepository(
             MeasurementLoadResult.Failure(MeasurementLoadError.INVALID_RESPONSE)
         }
 
-        when (result) {
+        val result = when (rawResult) {
             is MeasurementLoadResult.Success -> {
-                saveCached(result.data)
-                _state.update {
-                    it.copy(
-                        isLoading = false,
-                        current = result.data,
-                        error = null,
-                        lastUpdatedAt = result.data.fetchedAt,
-                    )
+                val merged = synchronized(layersLock) {
+                    mergeRestSnapshotLocked(siteId, rawResult.data, refreshStartedAt)
                 }
+                MeasurementLoadResult.Success(merged)
             }
-            is MeasurementLoadResult.Failure -> _state.update {
-                it.copy(isLoading = false, error = result.error)
+            is MeasurementLoadResult.Failure -> {
+                _state.update { it.copy(isLoading = false, error = rawResult.error) }
+                rawResult
             }
         }
         withContext(NonCancellable) {
@@ -162,18 +193,287 @@ class MeasurementRepository(
         return result
     }
 
+    /**
+     * Übernimmt bereits normalisierte MQTT-Updates für die aktuell angezeigte
+     * Anlage. Updates für andere Anlagen, für nicht ausgewählte Anlagen oder
+     * unmittelbar nach einem Anlagenwechsel werden ignoriert. Die Methode ist
+     * blockierungsarm und kann direkt aus dem MQTT-Callback aufgerufen werden.
+     *
+     * @return `true`, wenn mindestens ein Update den sichtbaren Stand verändert hat.
+     */
+    fun applyLiveUpdates(siteId: Long, updates: List<LiveMeasurementUpdate>): Boolean {
+        if (siteId <= 0L || updates.isEmpty()) return false
+        val selected = try {
+            selectionStorage.readSelectedSiteId()?.takeIf { it > 0L }
+        } catch (e: Exception) {
+            null
+        }
+        if (selected != null && selected != siteId) return false
+
+        return synchronized(layersLock) {
+            val current = _state.value.current
+            val existingLayers = layers?.takeIf { it.siteId == siteId }
+            var createdLayers = false
+            val target = when {
+                existingLayers != null -> existingLayers
+                current != null && current.siteId == siteId -> {
+                    layersFromSnapshot(current).also { layers = it }
+                }
+                current == null && selected == siteId -> {
+                    val nowMillis = clock()
+                    val fallbackTime = when {
+                        nowMillis > 0L -> Timestamp.fromMillis(nowMillis)
+                        else -> updates.firstOrNull()?.receivedAt ?: return@synchronized false
+                    }
+                    val placeholder = LiveLayers(
+                        siteId = siteId,
+                        restSeries = mutableMapOf(),
+                        mqttSeries = mutableMapOf(),
+                        mqttSources = mutableMapOf(),
+                        fetchedAt = fallbackTime,
+                        freshnessMaxAgeMillis = freshnessMaxAgeMillis,
+                        unknownCodes = emptySet(),
+                    )
+                    layers = placeholder
+                    createdLayers = true
+                    placeholder
+                }
+                else -> return@synchronized false
+            }
+
+            var changed = false
+            for (update in updates) {
+                if (applySingleUpdate(target, update)) changed = true
+            }
+            if (!changed) {
+                if (createdLayers && _state.value.current == null) {
+                    layers = null
+                }
+                return@synchronized false
+            }
+
+            val data = buildSiteMeasurements(target)
+            _state.update { state ->
+                state.copy(
+                    current = data,
+                    lastUpdatedAt = maxOfTimestamp(state.lastUpdatedAt, latestActivityAt(data)),
+                )
+            }
+            persistCache(data)
+            true
+        }
+    }
+
+    private fun applySingleUpdate(layers: LiveLayers, update: LiveMeasurementUpdate): Boolean {
+        val point = update.dataPoint
+        // Verbrauchsphasen sind Teilwerte des REST-Gesamtwerts und werden
+        // vorerst nicht als MQTT-Overlay übernommen.
+        if (point == DataPoint.CONSUMPTION) return false
+        if (update.topic.isBlank()) return false
+        if (update.unit != point.unit) return false
+        val status = update.status
+        if (status != DataStatus.CURRENT && status != DataStatus.UNAVAILABLE) return false
+        val value = update.value
+        if (status == DataStatus.CURRENT) {
+            if (value == null || !value.isFinite()) return false
+        } else {
+            if (value != null) return false
+        }
+        val receivedAt = update.receivedAt
+        if (receivedAt.epochMillis <= 0L) return false
+
+        val rest = layers.restSeries[point]
+        if (rest != null && rest.kind != MeasurementKind.CURRENT) return false
+        val existingMqtt = layers.mqttSeries[point]
+        if (existingMqtt != null && existingMqtt.kind != MeasurementKind.CURRENT) return false
+        val existingReceived = existingMqtt?.receivedAt?.epochMillis
+        if (existingReceived != null && existingReceived > receivedAt.epochMillis) return false
+
+        val lockedSource = layers.mqttSources[point]
+        if (lockedSource != null && lockedSource != update.topic) return false
+
+        if (status == DataStatus.CURRENT) {
+            if (rest != null && isUsable(rest.status)) {
+                val restReceived = rest.receivedAt?.epochMillis ?: layers.fetchedAt.epochMillis
+                if (restReceived > receivedAt.epochMillis) return false
+            }
+            layers.mqttSeries[point] = MeasurementSeries(
+                dataPoint = point,
+                sourceCode = update.topic,
+                unit = point.unit,
+                kind = MeasurementKind.CURRENT,
+                status = DataStatus.CURRENT,
+                points = emptyList(),
+                windowSeconds = null,
+                source = MeasurementSource.VRM_MQTT,
+                receivedAt = receivedAt,
+                latestValue = value!!,
+            )
+            layers.mqttSources[point] = update.topic
+            return true
+        }
+
+        layers.mqttSeries[point] = MeasurementSeries(
+            dataPoint = point,
+            sourceCode = update.topic,
+            unit = point.unit,
+            kind = MeasurementKind.CURRENT,
+            status = DataStatus.UNAVAILABLE,
+            points = emptyList(),
+            windowSeconds = null,
+            source = MeasurementSource.VRM_MQTT,
+            receivedAt = receivedAt,
+            latestValue = null,
+        )
+        return true
+    }
+
+    private fun mergeRestSnapshotLocked(
+        siteId: Long,
+        data: SiteMeasurements,
+        refreshStartedAt: Long,
+    ): SiteMeasurements {
+        val restSeries = data.snapshot.series.toMutableMap()
+        val keptMqtt = mutableMapOf<DataPoint, MeasurementSeries>()
+        val keptSources = mutableMapOf<DataPoint, String>()
+        val existing = layers
+        if (existing != null && existing.siteId == siteId) {
+            for ((point, series) in existing.mqttSeries) {
+                if (!isUsable(series.status)) continue
+                val received = series.receivedAt?.epochMillis ?: continue
+                if (received > refreshStartedAt) {
+                    keptMqtt[point] = series
+                    existing.mqttSources[point]?.let { keptSources[point] = it }
+                }
+            }
+        }
+        val mergedLayers = LiveLayers(
+            siteId = siteId,
+            restSeries = restSeries,
+            mqttSeries = keptMqtt,
+            mqttSources = keptSources,
+            fetchedAt = data.fetchedAt,
+            freshnessMaxAgeMillis = data.freshnessMaxAgeMillis,
+            unknownCodes = data.snapshot.unknownCodes,
+        )
+        layers = mergedLayers
+        val effective = buildSiteMeasurements(mergedLayers)
+        _state.update { state ->
+            state.copy(
+                isLoading = false,
+                current = effective,
+                error = null,
+                lastUpdatedAt = maxOfTimestamp(state.lastUpdatedAt, latestActivityAt(effective)),
+            )
+        }
+        persistCache(effective)
+        return effective
+    }
+
+    private fun buildSiteMeasurements(layers: LiveLayers): SiteMeasurements {
+        val points = linkedSetOf<DataPoint>()
+        points.addAll(layers.restSeries.keys)
+        points.addAll(layers.mqttSeries.keys)
+        val series = linkedMapOf<DataPoint, MeasurementSeries>()
+        for (point in points) {
+            val mqtt = layers.mqttSeries[point]
+            val rest = layers.restSeries[point]
+            val selected = when {
+                mqtt != null && isUsable(mqtt.status) -> mqtt
+                rest != null && isUsable(rest.status) -> rest
+                mqtt != null -> mqtt
+                else -> rest
+            }
+            if (selected != null) series[point] = selected
+        }
+        return SiteMeasurements(
+            siteId = layers.siteId,
+            snapshot = MeasurementSnapshot(
+                series = series,
+                unknownCodes = layers.unknownCodes,
+            ),
+            fetchedAt = layers.fetchedAt,
+            freshnessMaxAgeMillis = layers.freshnessMaxAgeMillis,
+        )
+    }
+
+    private fun layersFromSnapshot(data: SiteMeasurements): LiveLayers {
+        val rest = mutableMapOf<DataPoint, MeasurementSeries>()
+        val mqtt = mutableMapOf<DataPoint, MeasurementSeries>()
+        val sources = mutableMapOf<DataPoint, String>()
+        for ((point, series) in data.snapshot.series) {
+            if (series.source == MeasurementSource.VRM_MQTT) {
+                mqtt[point] = series
+                if (isUsable(series.status)) {
+                    series.sourceCode?.let { sources[point] = it }
+                }
+            } else {
+                rest[point] = series
+            }
+        }
+        return LiveLayers(
+            siteId = data.siteId,
+            restSeries = rest,
+            mqttSeries = mqtt,
+            mqttSources = sources,
+            fetchedAt = data.fetchedAt,
+            freshnessMaxAgeMillis = data.freshnessMaxAgeMillis,
+            unknownCodes = data.snapshot.unknownCodes,
+        )
+    }
+
+    private fun isUsable(status: DataStatus): Boolean =
+        status == DataStatus.CURRENT || status == DataStatus.STALE
+
+    private fun latestActivityAt(data: SiteMeasurements): Timestamp {
+        var millis = data.fetchedAt.epochMillis
+        for (series in data.snapshot.series.values) {
+            series.receivedAt?.let { received ->
+                if (received.epochMillis > millis) millis = received.epochMillis
+            }
+            if (series.source != MeasurementSource.VRM_MQTT) {
+                series.points.maxOfOrNull { it.timestamp.epochMillis }?.let { pointMillis ->
+                    if (pointMillis > millis) millis = pointMillis
+                }
+            }
+        }
+        return Timestamp.fromMillis(millis)
+    }
+
+    private fun maxOfTimestamp(first: Timestamp?, second: Timestamp?): Timestamp? = when {
+        first == null -> second
+        second == null -> first
+        first.epochMillis >= second.epochMillis -> first
+        else -> second
+    }
+
     private suspend fun restoreCachedIfNeeded(siteId: Long) {
         if (cacheStorage === NoOpMeasurementCacheStorage) return
         if (_state.value.current?.siteId == siteId) return
         val cached = readCached(siteId)
-        _state.update { state ->
-            if (state.current?.siteId == siteId) {
-                state
+        synchronized(layersLock) {
+            if (_state.value.current?.siteId == siteId) return@synchronized
+            if (cached != null) {
+                layers = layersFromSnapshot(cached)
+                _state.update { state ->
+                    if (state.current?.siteId == siteId) {
+                        state
+                    } else {
+                        state.copy(
+                            current = cached,
+                            lastUpdatedAt = latestActivityAt(cached),
+                        )
+                    }
+                }
             } else {
-                state.copy(
-                    current = cached,
-                    lastUpdatedAt = cached?.fetchedAt,
-                )
+                layers = null
+                _state.update { state ->
+                    if (state.current?.siteId == siteId) {
+                        state
+                    } else {
+                        state.copy(current = null, lastUpdatedAt = null)
+                    }
+                }
             }
         }
     }
@@ -195,15 +495,16 @@ class MeasurementRepository(
             }
         }
 
-    private suspend fun saveCached(data: SiteMeasurements) {
+    private fun persistCache(data: SiteMeasurements) {
         if (cacheStorage === NoOpMeasurementCacheStorage) return
-        withContext(Dispatchers.IO) {
-            try {
-                val payload = MeasurementCacheCodec.encode(data)
+        try {
+            val payload = MeasurementCacheCodec.encode(data)
+            synchronized(cacheWriteLock) {
                 cacheStorage.write(data.siteId, payload)
-            } catch (e: Exception) {
-                // Ein Cache-Schreibfehler darf den erfolgreichen Abruf nicht verhindern.
             }
+        } catch (e: Exception) {
+            // Ein Cache-Schreibfehler darf den erfolgreichen Abruf oder ein
+            // Live-Update nicht verhindern.
         }
     }
 
@@ -255,13 +556,25 @@ class MeasurementRepository(
             }
 
             val nowMillis = clock()
+            val fetchedAt = Timestamp.fromMillis(nowMillis)
             val snapshot = VrmLiveMeasurementsTranslator.translate(installation)
+                .let { translated ->
+                    translated.copy(
+                        series = translated.series.mapValues { (_, series) ->
+                            series.copy(
+                                source = MeasurementSource.VRM_REST_LIVE,
+                                receivedAt = fetchedAt,
+                                latestValue = null,
+                            )
+                        },
+                    )
+                }
                 .withFreshness(nowMillis, freshnessMaxAgeMillis)
             MeasurementLoadResult.Success(
                 SiteMeasurements(
                     siteId = siteId,
                     snapshot = snapshot,
-                    fetchedAt = Timestamp.fromMillis(nowMillis),
+                    fetchedAt = fetchedAt,
                     freshnessMaxAgeMillis = freshnessMaxAgeMillis,
                 ),
             )

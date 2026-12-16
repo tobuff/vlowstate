@@ -9,6 +9,7 @@ import io.github.tobuff.vlowstate.domain.model.MeasurementKind
 import io.github.tobuff.vlowstate.domain.model.MeasurementPoint
 import io.github.tobuff.vlowstate.domain.model.MeasurementSeries
 import io.github.tobuff.vlowstate.domain.model.MeasurementSnapshot
+import io.github.tobuff.vlowstate.domain.model.MeasurementSource
 import io.github.tobuff.vlowstate.domain.model.SiteMeasurements
 import io.github.tobuff.vlowstate.domain.model.Timestamp
 import kotlinx.serialization.Serializable
@@ -32,6 +33,9 @@ private data class CachedSeries(
     val status: String = "",
     val windowSeconds: Long? = null,
     val points: List<CachedPoint> = emptyList(),
+    val source: String = "",
+    val receivedAtMillis: Long? = null,
+    val latestValue: Double? = null,
 )
 
 @Serializable
@@ -44,17 +48,24 @@ private data class CachedPoint(
 
 /**
  * Serialisiert den Messwert-Cache als JSON. Es werden ausschließlich
- * Messwerte, Einheiten-/Datenpunktzuordnung und Zeitbezüge gespeichert –
- * insbesondere keine Tokens, Header oder Zugangsdaten.
+ * Messwerte, Einheiten-/Datenpunktzuordnung, Herkunft und Zeitbezüge
+ * gespeichert – insbesondere keine Tokens, Header oder Zugangsdaten.
  *
  * Beim Lesen werden beschädigte oder unvollständige Daten nicht als gültige
  * Live-Werte interpretiert: nicht lesbare oder inkonsistente Inhalte ergeben
  * `null`; fehlende Reihen bleiben „nicht verfügbar“ und werden niemals `0`.
+ *
+ * Version 2 enthielt ausschließlich REST-Live-Werte. Solche Caches werden
+ * bewusst als `VRM_REST_LIVE` migriert und niemals als MQTT-Werte ausgegeben.
+ * Version 3 speichert zusätzlich `source`, `receivedAt` und für MQTT den
+ * zeitstempellosen Momentanwert `latestValue` ohne `points`.
  */
 object MeasurementCacheCodec {
-    // Version 2: Live-Messwerte (Momentanwerte); ältere Durchschnitts-Caches
-    // aus Version 1 werden bewusst verworfen und nicht als Live-Werte gezeigt.
-    private const val CACHE_VERSION = 2
+    // Version 3: Herkunft und Empfangszeit; MQTT-Werte ohne Messzeitpunkt.
+    // Version 2 (nur REST) wird beim Lesen sicher migriert; ältere Versionen
+    // werden bewusst verworfen und nicht als Live-Werte gezeigt.
+    private const val CACHE_VERSION = 3
+    private const val LEGACY_VERSION_V2 = 2
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -83,6 +94,9 @@ object MeasurementCacheCodec {
                                 max = p.max,
                             )
                         },
+                        source = series.source.name,
+                        receivedAtMillis = series.receivedAt?.epochMillis,
+                        latestValue = series.latestValue,
                     )
                 }
             },
@@ -97,7 +111,11 @@ object MeasurementCacheCodec {
         } catch (e: Exception) {
             return null
         }
-        if (cached.version != CACHE_VERSION) return null
+        val isLegacyV2 = when (cached.version) {
+            CACHE_VERSION -> false
+            LEGACY_VERSION_V2 -> true
+            else -> return null
+        }
         if (cached.siteId != expectedSiteId) return null
         if (cached.fetchedAtEpochMillis <= 0L) return null
         if (cached.freshnessMaxAgeMillis < 0L) return null
@@ -114,6 +132,61 @@ object MeasurementCacheCodec {
                 ?: return null
             val windowSeconds = cachedSeries.windowSeconds
             if (windowSeconds != null && windowSeconds <= 0L) return null
+
+            if (isLegacyV2) {
+                // Ein v2-Cache darf keine MQTT-Felder enthalten. Sollte ein
+                // manipulierter v2-Cache solche Felder tragen, wird er als
+                // inkonsistent verworfen statt als MQTT interpretiert.
+                if (cachedSeries.source.isNotEmpty()) return null
+                if (cachedSeries.receivedAtMillis != null) return null
+                if (cachedSeries.latestValue != null) return null
+            }
+
+            val source = if (isLegacyV2) {
+                MeasurementSource.VRM_REST_LIVE
+            } else {
+                MeasurementSource.entries.firstOrNull { it.name == cachedSeries.source }
+                    ?: return null
+            }
+            val receivedAt = cachedSeries.receivedAtMillis?.let { millis ->
+                if (millis <= 0L) return null
+                Timestamp.fromMillis(millis)
+            }
+            val latestValue = cachedSeries.latestValue
+            if (latestValue != null && !latestValue.isFinite()) return null
+
+            if (source == MeasurementSource.VRM_MQTT) {
+                if (kind != MeasurementKind.CURRENT) return null
+                if (windowSeconds != null) return null
+                if (receivedAt == null) return null
+                if (cachedSeries.points.isNotEmpty()) return null
+                val valid = status == DataStatus.CURRENT || status == DataStatus.STALE
+                val normalizedStatus: DataStatus
+                val normalizedLatest: Double?
+                if (valid && latestValue != null) {
+                    normalizedStatus = status
+                    normalizedLatest = latestValue
+                } else {
+                    normalizedStatus = if (valid) DataStatus.UNAVAILABLE else status
+                    normalizedLatest = null
+                }
+                seriesMap[dataPoint] = MeasurementSeries(
+                    dataPoint = dataPoint,
+                    sourceCode = cachedSeries.sourceCode,
+                    unit = dataPoint.unit,
+                    kind = kind,
+                    status = normalizedStatus,
+                    points = emptyList(),
+                    windowSeconds = null,
+                    source = source,
+                    receivedAt = receivedAt,
+                    latestValue = normalizedLatest,
+                )
+                continue
+            }
+
+            // REST/Stats-Caches verwenden ausschließlich Zeitreihenpunkte.
+            if (latestValue != null) return null
 
             val points = mutableListOf<MeasurementPoint>()
             for (cachedPoint in cachedSeries.points) {
@@ -149,12 +222,15 @@ object MeasurementCacheCodec {
                 status = normalizedStatus,
                 points = normalizedPoints,
                 windowSeconds = windowSeconds,
+                source = source,
+                receivedAt = receivedAt,
+                latestValue = null,
             )
         }
 
         val hasUsableValue = seriesMap.values.any { series ->
-            (series.status == DataStatus.CURRENT || series.status == DataStatus.STALE) &&
-                series.points.isNotEmpty()
+            val valid = series.status == DataStatus.CURRENT || series.status == DataStatus.STALE
+            valid && (series.latestValue != null || series.points.isNotEmpty())
         }
         if (!hasUsableValue) return null
 

@@ -9,6 +9,7 @@ import io.github.tobuff.vlowstate.domain.model.MeasurementKind
 import io.github.tobuff.vlowstate.domain.model.MeasurementPoint
 import io.github.tobuff.vlowstate.domain.model.MeasurementSeries
 import io.github.tobuff.vlowstate.domain.model.MeasurementSnapshot
+import io.github.tobuff.vlowstate.domain.model.MeasurementSource
 import io.github.tobuff.vlowstate.domain.model.MeasurementUnit
 import io.github.tobuff.vlowstate.domain.model.SiteMeasurements
 import io.github.tobuff.vlowstate.domain.model.Timestamp
@@ -102,7 +103,7 @@ class MeasurementCacheTest {
         val encoded = MeasurementCacheCodec.encode(sampleData())
         assertNull(MeasurementCacheCodec.decode(202L, encoded))
 
-        val wrongVersion = encoded.replace("\"version\":2", "\"version\":99")
+        val wrongVersion = encoded.replace("\"version\":3", "\"version\":99")
         assertNull(MeasurementCacheCodec.decode(101L, wrongVersion))
     }
 
@@ -146,6 +147,10 @@ class MeasurementCacheTest {
         val decoded = MeasurementCacheCodec.decode(101L, raw)
 
         assertEquals(55.4, decoded!!.snapshot.measurement(DataPoint.BATTERY_SOC).value!!, 0.0001)
+        val migrated = decoded.snapshot.series[DataPoint.BATTERY_SOC]!!
+        assertEquals(MeasurementSource.VRM_REST_LIVE, migrated.source)
+        assertNull(migrated.receivedAt)
+        assertNull(migrated.latestValue)
         val pv = decoded.snapshot.measurement(DataPoint.PV_POWER)
         assertEquals(DataStatus.UNAVAILABLE, pv.status)
         assertNull(pv.value)
@@ -202,5 +207,167 @@ class MeasurementCacheTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun encodeDecode_roundTripsMqttValueWithoutTimestamp() {
+        val receivedAt = Timestamp.fromMillis(1_700_002_000_000L)
+        val original = SiteMeasurements(
+            siteId = 101L,
+            snapshot = MeasurementSnapshot(
+                series = mapOf(
+                    DataPoint.BATTERY_SOC to MeasurementSeries(
+                        dataPoint = DataPoint.BATTERY_SOC,
+                        sourceCode = "N/portal/device/battery/0/Soc",
+                        unit = MeasurementUnit.PERCENT,
+                        kind = MeasurementKind.CURRENT,
+                        status = DataStatus.CURRENT,
+                        points = emptyList(),
+                        source = MeasurementSource.VRM_MQTT,
+                        receivedAt = receivedAt,
+                        latestValue = 61.2,
+                    ),
+                    DataPoint.PV_POWER to MeasurementSeries(
+                        dataPoint = DataPoint.PV_POWER,
+                        sourceCode = "solar_yield",
+                        unit = MeasurementUnit.WATT,
+                        kind = MeasurementKind.CURRENT,
+                        status = DataStatus.CURRENT,
+                        points = listOf(
+                            MeasurementPoint(
+                                timestamp = Timestamp.fromMillis(1_700_001_000_000L),
+                                mean = 1380.0,
+                            ),
+                        ),
+                        source = MeasurementSource.VRM_REST_LIVE,
+                        receivedAt = Timestamp.fromMillis(1_700_001_900_000L),
+                    ),
+                ),
+            ),
+            fetchedAt = Timestamp.fromMillis(1_700_001_900_000L),
+            freshnessMaxAgeMillis = 45L * 60L * 1000L,
+        )
+
+        val decoded = MeasurementCacheCodec.decode(101L, MeasurementCacheCodec.encode(original))
+
+        assertEquals(original, decoded)
+        val soc = decoded!!.snapshot.measurement(DataPoint.BATTERY_SOC)
+        assertEquals(61.2, soc.value!!, 0.0001)
+        assertNull(soc.timestamp)
+        assertEquals(receivedAt, soc.receivedAt)
+        assertEquals(MeasurementSource.VRM_MQTT, soc.source)
+        val pv = decoded.snapshot.measurement(DataPoint.PV_POWER)
+        assertEquals(MeasurementSource.VRM_REST_LIVE, pv.source)
+        assertEquals(Timestamp.fromMillis(1_700_001_000_000L), pv.timestamp)
+    }
+
+    @Test
+    fun decode_legacyV2NeverBecomesMqtt() {
+        val raw = """
+            {
+              "version": 2,
+              "siteId": 101,
+              "fetchedAtEpochMillis": 1700001900000,
+              "freshnessMaxAgeMillis": 2700000,
+              "series": [
+                {
+                  "dataPoint": "BATTERY_SOC",
+                  "sourceCode": "bs",
+                  "kind": "CURRENT",
+                  "status": "CURRENT",
+                  "points": [{"timestampMillis": 1700001000000, "mean": 55.4}]
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = MeasurementCacheCodec.decode(101L, raw)!!
+        val series = decoded.snapshot.series[DataPoint.BATTERY_SOC]!!
+        assertEquals(MeasurementSource.VRM_REST_LIVE, series.source)
+        assertNull(series.receivedAt)
+        assertNull(series.latestValue)
+        assertEquals(55.4, series.latest().value!!, 0.0001)
+
+        assertNull(
+            MeasurementCacheCodec.decode(
+                101L,
+                raw.replace("\"kind\": \"CURRENT\"", "\"kind\": \"CURRENT\", \"source\": \"VRM_MQTT\""),
+            ),
+        )
+        assertNull(
+            MeasurementCacheCodec.decode(
+                101L,
+                raw.replace("\"kind\": \"CURRENT\"", "\"kind\": \"CURRENT\", \"latestValue\": 61.2"),
+            ),
+        )
+    }
+
+    @Test
+    fun decode_v3MqttSeriesRequiresConsistentFieldsAndNeverInventsZero() {
+        val validRaw = """
+            {
+              "version": 3,
+              "siteId": 101,
+              "fetchedAtEpochMillis": 1700001900000,
+              "freshnessMaxAgeMillis": 2700000,
+              "series": [
+                {
+                  "dataPoint": "BATTERY_SOC",
+                  "sourceCode": "N/portal/device/battery/0/Soc",
+                  "kind": "CURRENT",
+                  "status": "CURRENT",
+                  "source": "VRM_MQTT",
+                  "receivedAtMillis": 1700002000000,
+                  "latestValue": 61.2
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = MeasurementCacheCodec.decode(101L, validRaw)!!
+        val soc = decoded.snapshot.measurement(DataPoint.BATTERY_SOC)
+        assertEquals(61.2, soc.value!!, 0.0001)
+        assertNull(soc.timestamp)
+
+        // MQTT mit Punkten, falscher Quelle, fehlendem latestValue oder
+        // fehlendem Empfangszeitpunkt ist inkonsistent.
+        assertNull(
+            MeasurementCacheCodec.decode(
+                101L,
+                validRaw.replace(
+                    "\"latestValue\": 61.2",
+                    "\"latestValue\": 61.2, \"points\": [{\"timestampMillis\": 1700001000000, \"mean\": 1.0}]",
+                ),
+            ),
+        )
+        assertNull(MeasurementCacheCodec.decode(101L, validRaw.replace("VRM_MQTT", "UNKNOWN")))
+        assertNull(MeasurementCacheCodec.decode(101L, validRaw.replace("\"receivedAtMillis\": 1700002000000,", "")))
+        assertNull(MeasurementCacheCodec.decode(101L, validRaw.replace("61.2", "\"kaputt\"")))
+
+        // Status CURRENT ohne Wert wird als nicht verfügbar normalisiert und
+        // ergibt ohne weitere nutzbare Reihe keinen Cache.
+        val missingValue = validRaw.replace("\"latestValue\": 61.2", "\"latestValue\": null")
+        assertNull(MeasurementCacheCodec.decode(101L, missingValue))
+    }
+
+    @Test
+    fun decode_v3RestSeriesRejectsLatestValue() {
+        val raw = """
+            {
+              "version": 3,
+              "siteId": 101,
+              "fetchedAtEpochMillis": 1700001900000,
+              "freshnessMaxAgeMillis": 2700000,
+              "series": [
+                {
+                  "dataPoint": "BATTERY_SOC",
+                  "kind": "CURRENT",
+                  "status": "CURRENT",
+                  "source": "VRM_REST_LIVE",
+                  "latestValue": 55.4,
+                  "points": [{"timestampMillis": 1700001000000, "mean": 55.4}]
+                }
+              ]
+            }
+        """.trimIndent()
+        assertNull(MeasurementCacheCodec.decode(101L, raw))
     }
 }

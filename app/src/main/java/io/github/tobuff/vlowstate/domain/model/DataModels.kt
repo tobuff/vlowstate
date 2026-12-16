@@ -46,6 +46,18 @@ enum class MeasurementKind {
     LAST_VALUE,
 }
 
+/** Herkunft eines Messwerts; verhindert die Vermischung unterschiedlicher Datenwege. */
+enum class MeasurementSource {
+    /** Momentanwert aus VRM REST (`installations?extended=1`). */
+    VRM_REST_LIVE,
+
+    /** Ereignisgesteuerter Momentanwert aus Victron Cloud MQTT. */
+    VRM_MQTT,
+
+    /** 15-Minuten-Mittelwert aus VRM `/stats` (nur Widgets). */
+    VRM_STATS,
+}
+
 /**
  * Bekannte, in `docs/api-spezifikation.md` bestätigte Datenpunkte.
  *
@@ -99,6 +111,8 @@ data class Measurement(
     val max: Double? = null,
     val sourceCode: String? = null,
     val windowSeconds: Long? = null,
+    val source: MeasurementSource = MeasurementSource.VRM_REST_LIVE,
+    val receivedAt: Timestamp? = null,
 ) {
     init {
         val valid = status == DataStatus.CURRENT || status == DataStatus.STALE
@@ -119,6 +133,8 @@ data class Measurement(
             kind: MeasurementKind,
             sourceCode: String? = null,
             windowSeconds: Long? = null,
+            source: MeasurementSource = MeasurementSource.VRM_REST_LIVE,
+            receivedAt: Timestamp? = null,
         ): Measurement = Measurement(
             dataPoint = dataPoint,
             value = null,
@@ -128,11 +144,20 @@ data class Measurement(
             status = DataStatus.UNAVAILABLE,
             sourceCode = sourceCode,
             windowSeconds = windowSeconds,
+            source = source,
+            receivedAt = receivedAt,
         )
     }
 }
 
-/** Ausgewertete Zeitreihe eines Datenpunkts mit erkanntem Status. */
+/**
+ * Ausgewertete Zeitreihe eines Datenpunkts mit erkanntem Status.
+ *
+ * [latestValue] wird für zeitstempellose MQTT-Momentanwerte verwendet;
+ * [receivedAt] ist dann der lokale Empfangszeitpunkt und [Measurement.timestamp]
+ * bleibt `null`. REST-/Stats-Werte verwenden weiterhin [points] und ihren
+ * Messzeitstempel.
+ */
 data class MeasurementSeries(
     val dataPoint: DataPoint,
     val sourceCode: String?,
@@ -141,7 +166,16 @@ data class MeasurementSeries(
     val status: DataStatus,
     val points: List<MeasurementPoint> = emptyList(),
     val windowSeconds: Long? = null,
+    val source: MeasurementSource = MeasurementSource.VRM_REST_LIVE,
+    val receivedAt: Timestamp? = null,
+    val latestValue: Double? = null,
 ) {
+    init {
+        require(latestValue == null || latestValue.isFinite()) {
+            "latestValue muss endlich sein"
+        }
+    }
+
     fun latest(): Measurement {
         if (status != DataStatus.CURRENT && status != DataStatus.STALE) {
             return Measurement(
@@ -153,11 +187,36 @@ data class MeasurementSeries(
                 status = status,
                 sourceCode = sourceCode,
                 windowSeconds = windowSeconds,
+                source = source,
+                receivedAt = receivedAt,
+            )
+        }
+        if (latestValue != null) {
+            return Measurement(
+                dataPoint = dataPoint,
+                value = latestValue,
+                unit = unit,
+                timestamp = null,
+                kind = kind,
+                status = status,
+                min = null,
+                max = null,
+                sourceCode = sourceCode,
+                windowSeconds = windowSeconds,
+                source = source,
+                receivedAt = receivedAt,
             )
         }
         val latestPoint = points.maxByOrNull { it.timestamp.epochMillis }
         if (latestPoint == null) {
-            return Measurement.unavailable(dataPoint, kind, sourceCode, windowSeconds)
+            return Measurement.unavailable(
+                dataPoint,
+                kind,
+                sourceCode,
+                windowSeconds,
+                source = source,
+                receivedAt = receivedAt,
+            )
         }
         return Measurement(
             dataPoint = dataPoint,
@@ -170,14 +229,20 @@ data class MeasurementSeries(
             max = latestPoint.max,
             sourceCode = sourceCode,
             windowSeconds = windowSeconds,
+            source = source,
+            receivedAt = receivedAt,
         )
     }
 
     fun withFreshness(nowEpochMillis: Long, maxAgeMillis: Long): MeasurementSeries {
         require(maxAgeMillis >= 0L)
         if (status != DataStatus.CURRENT) return this
-        val latestPoint = points.maxByOrNull { it.timestamp.epochMillis } ?: return this
-        val ageMillis = nowEpochMillis - latestPoint.timestamp.epochMillis
+        val referenceMillis = if (latestValue != null) {
+            receivedAt?.epochMillis ?: return this
+        } else {
+            points.maxByOrNull { it.timestamp.epochMillis }?.timestamp?.epochMillis ?: return this
+        }
+        val ageMillis = nowEpochMillis - referenceMillis
         return if (ageMillis > maxAgeMillis) {
             copy(status = DataStatus.STALE)
         } else {

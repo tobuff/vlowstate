@@ -10,6 +10,7 @@ import io.github.tobuff.vlowstate.domain.model.MeasurementKind
 import io.github.tobuff.vlowstate.domain.model.MeasurementPoint
 import io.github.tobuff.vlowstate.domain.model.MeasurementSeries
 import io.github.tobuff.vlowstate.domain.model.MeasurementSnapshot
+import io.github.tobuff.vlowstate.domain.model.MeasurementSource
 import io.github.tobuff.vlowstate.domain.model.Timestamp
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -156,6 +157,7 @@ object VrmStatsTranslator {
             status = DataStatus.CURRENT,
             points = points.sortedBy { it.timestamp.epochMillis },
             windowSeconds = windowSeconds,
+            source = MeasurementSource.VRM_STATS,
         )
     }
 
@@ -195,6 +197,7 @@ object VrmStatsTranslator {
         status = DataStatus.UNAVAILABLE,
         points = emptyList(),
         windowSeconds = windowSeconds,
+        source = MeasurementSource.VRM_STATS,
     )
 
     private fun invalidSeries(
@@ -210,6 +213,7 @@ object VrmStatsTranslator {
         status = DataStatus.INVALID,
         points = emptyList(),
         windowSeconds = windowSeconds,
+        source = MeasurementSource.VRM_STATS,
     )
 
     private fun JsonElement.isUnavailableValue(): Boolean {

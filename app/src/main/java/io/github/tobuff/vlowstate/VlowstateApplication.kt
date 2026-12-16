@@ -70,6 +70,9 @@ class VlowstateApplication : Application() {
                 measurementRepository.refresh(siteId) is MeasurementLoadResult.Success
             },
             sslSocketFactory = VrmMqttTls.createSocketFactoryFromResource(applicationContext),
+            onLiveUpdate = { siteId, update ->
+                measurementRepository.applyLiveUpdates(siteId, listOf(update))
+            },
         )
     }
 }

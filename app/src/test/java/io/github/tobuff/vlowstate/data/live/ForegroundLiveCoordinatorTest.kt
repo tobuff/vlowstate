@@ -124,6 +124,7 @@ class ForegroundLiveCoordinatorTest {
         val snapshot: FakeSnapshotRefresher = FakeSnapshotRefresher(),
     ) {
         val delays = CopyOnWriteArrayList<Long>()
+        val updateSites = CopyOnWriteArrayList<Long>()
         val updates = CopyOnWriteArrayList<LiveMeasurementUpdate>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -142,7 +143,10 @@ class ForegroundLiveCoordinatorTest {
                 delays.add(millis)
                 delayGate?.await()
             },
-            onLiveUpdate = { update -> updates.add(update) },
+            onLiveUpdate = { siteId, update ->
+                updateSites.add(siteId)
+                updates.add(update)
+            },
             scope = scope,
         )
     }
@@ -209,6 +213,7 @@ class ForegroundLiveCoordinatorTest {
 
         fixture.transport.emit(topic, """{"value":71.0}""")
         assertEquals(1, fixture.updates.size)
+        assertEquals(listOf(101L), fixture.updateSites.toList())
         val update = fixture.updates[0]
         assertEquals(DataPoint.BATTERY_SOC, update.dataPoint)
         assertEquals(71.0, update.value!!, 0.0)
@@ -234,6 +239,7 @@ class ForegroundLiveCoordinatorTest {
         fixture.transport.emit(topic, """{"value":71.0}""")
         assertEquals(4, fixture.updates.size)
         assertEquals(fixture.updates[2], fixture.updates[3])
+        assertTrue(fixture.updateSites.all { it == 101L })
     }
 
     @Test

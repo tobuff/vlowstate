@@ -85,7 +85,7 @@ class ForegroundLiveCoordinator(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val clientIdFactory: (Long) -> String = { siteId -> VrmMqttConfig.newClientId(siteId) },
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
-    private val onLiveUpdate: (LiveMeasurementUpdate) -> Unit = {},
+    private val onLiveUpdate: (siteId: Long, update: LiveMeasurementUpdate) -> Unit = { _, _ -> },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val controlMutex = Mutex()
@@ -248,7 +248,13 @@ class ForegroundLiveCoordinator(
 
                 override fun onMessage(topic: String, payload: ByteArray) {
                     if (generation == sessionGeneration) {
-                        processMessage(connection.portalId, topic, payload, sessionGeneration)
+                        processMessage(
+                            siteId = siteId,
+                            portalId = connection.portalId,
+                            topic = topic,
+                            payload = payload,
+                            sessionGeneration = sessionGeneration,
+                        )
                     }
                 }
             }
@@ -419,6 +425,7 @@ class ForegroundLiveCoordinator(
     }
 
     private fun processMessage(
+        siteId: Long,
         portalId: String,
         topic: String,
         payload: ByteArray,
@@ -430,7 +437,7 @@ class ForegroundLiveCoordinator(
         val translation = translator.translate(portalId, topic, payload, receivedAt)
         if (translation is VrmNotificationTranslation.Update) {
             try {
-                onLiveUpdate(translation.update)
+                onLiveUpdate(siteId, translation.update)
             } catch (e: Exception) {
                 // Ein Fehler der Update-Senke darf den MQTT-Callback nicht stören.
             }
