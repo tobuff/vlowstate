@@ -77,4 +77,11 @@
     <string name="dashboard_energy_solar">Solarertrag</string>
     <string name="dashboard_energy_grid">Netz</string>
     <string name="dashboard_energy_consumption">Verbrauch</string>
+
+    <string name="widget_prototype_label">Vlowstate Widget-Prototyp</string>
+    <string name="widget_prototype_description">Testwidget für die Widget-Grundlage</string>
+    <string name="widget_prototype_title">Vlowstate</string>
+    <string name="widget_prototype_subtitle">Widget-Prototyp</string>
+    <string name="widget_prototype_waiting">Wartet auf Aktualisierung</string>
+    <string name="widget_prototype_updated">Aktualisiert: %1$s</string>
 </resources>

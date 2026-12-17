@@ -20,7 +20,7 @@ Vlowstate ist eine reine Monitoring-App: Sie liest Daten und zeigt sie an. Es we
 
 ## Status
 
-Umgesetzt sind die Roadmap-Etappen 0–10 (Projektgerüst, API-Recherche, Android-Projekt, CI, isolierter lesender VRM-API-Client, sichere Token-Verwaltung, dynamische Anlagenliste, Datenmodell, Live-Datenabruf, Dashboard und lokaler Messwert-Cache) sowie die Live-MQTT-Erweiterung (Etappen A–I: Bestandsaufnahme, Broker-Recherche, Integrationsdesign, MQTT-Client, Repository-Integration, Vordergrund-Sitzung, Lifecycle/Netzwerkwechsel, Regression REST/Widgets, Sicherheits- und Gesamtprüfung).
+Umgesetzt sind die Roadmap-Etappen 0–10 (Projektgerüst, API-Recherche, Android-Projekt, CI, isolierter lesender VRM-API-Client, sichere Token-Verwaltung, dynamische Anlagenliste, Datenmodell, Live-Datenabruf, Dashboard und lokaler Messwert-Cache), die Live-MQTT-Erweiterung (Etappen A–I: Bestandsaufnahme, Broker-Recherche, Integrationsdesign, MQTT-Client, Repository-Integration, Vordergrund-Sitzung, Lifecycle/Netzwerkwechsel, Regression REST/Widgets, Sicherheits- und Gesamtprüfung) sowie Etappe 11 (technischer Widget-Prototyp mit Jetpack Glance und WorkManager).
 
 Das Dashboard zeigt ereignisgesteuerte Live-Momentanwerte der ausgewählten Anlage über den Victron-Cloud-MQTT-Broker (TLS 8883, nur `N/<portal-id>/...`-Abos, eng begrenzter read-only GX-Keepalive) mit REST-Snapshot als Start- und Fallback-Datenweg. Bei Verlassen des Vordergrunds wird die Verbindung beendet; es gibt kein periodisches REST-Polling und keine Hintergrundverbindung. Unter dem Kreis-Dashboard werden Tages-/24-h-Energiewerte in kWh aus `GET /installations/{idSite}/stats` (`type=live_feed`, `interval=15mins`) angezeigt. 15-Minuten-Mittelwerte bleiben den noch ausstehenden Widgets (Roadmap-Etappen 11/12) vorbehalten.
 
@@ -30,7 +30,7 @@ Die Entwicklung erfolgt in kleinen, einzeln freizugebenden Etappen. Die verbindl
 
 - MQTT-Wertänderungen treffen ereignisgesteuert im Sekundenbereich ein (in der Referenzanlage ca. 1 s für Netzleistung, ca. 1–3 s für den Verbrauch); eingehende Updates werden 150 ms gebündelt. Das sind beobachtete Werte, keine Garantie: Cloud-Broker, Netzwerk und Anlagen-Firmware bestimmen die tatsächliche Verzögerung.
 - Der GX hält seine Live-Veröffentlichung über den freigegebenen read-only Keepalive aktiv (initial leer, danach alle 30 s `suppress-republish`; nach 60 s ohne eingehende Nachricht erneut leer für einen vollständigen Republish).
-- Beim Öffnen, beim Wiederkehren in den Vordergrund und nach einem MQTT-Reconnect wird ein REST-Snapshot geladen. Im Hintergrund läuft keine MQTT-Verbindung; Widgets und WorkManager sind noch nicht implementiert.
+- Beim Öffnen, beim Wiederkehren in den Vordergrund und nach einem MQTT-Reconnect wird ein REST-Snapshot geladen. Im Hintergrund läuft keine MQTT-Verbindung. Der Widget-Prototyp zeigt derzeit nur einen Aktualisierungszeitpunkt; die drei produktiven Widgets mit 15-Minuten-Daten folgen in Etappe 12.
 - Die App ist bislang nur auf Deutsch verfügbar (Roadmap-Etappe 13 steht aus). Dark Mode folgt der Systemeinstellung.
 - Kein realer Broker-/Geräte-Test in der Entwicklungsumgebung (Token wird dort nicht verwendet); manuelle Geräteprüfungen (TLS/Conscrypt, Keystore, Netzwerkwechsel, sichtbare Oberfläche) stehen aus.
 

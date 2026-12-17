@@ -23,6 +23,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".widget.VlowstateWidgetPrototypeReceiver"
+            android:exported="true"
+            android:label="@string/widget_prototype_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vlowstate_widget_prototype_info" />
+        </receiver>
     </application>
 
 </manifest>
