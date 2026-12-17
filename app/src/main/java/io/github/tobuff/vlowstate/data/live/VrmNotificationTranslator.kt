@@ -81,6 +81,7 @@ class VrmNotificationTranslator(
         val dataPoint = when (parsed) {
             is VrmNotificationTopic.BatterySoc -> DataPoint.BATTERY_SOC
             is VrmNotificationTopic.BatteryPower -> DataPoint.BATTERY_POWER
+            is VrmNotificationTopic.BatteryTemperature -> DataPoint.BATTERY_TEMPERATURE
             is VrmNotificationTopic.PvAcPower,
             is VrmNotificationTopic.PvDcPower,
             -> DataPoint.PV_POWER

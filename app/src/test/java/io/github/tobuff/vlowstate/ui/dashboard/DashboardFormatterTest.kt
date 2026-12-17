@@ -67,6 +67,31 @@ class DashboardFormatterTest {
     }
 
     @Test
+    fun formatBatteryTemperature_usesCelsiusAndHidesUnavailable() {
+        assertEquals(
+            "24,3 °C",
+            DashboardFormatter.formatBatteryTemperature(
+                measurement(DataPoint.BATTERY_TEMPERATURE, 24.3),
+                locale,
+            ),
+        )
+        assertNull(DashboardFormatter.formatBatteryTemperature(null, locale))
+        assertNull(
+            DashboardFormatter.formatBatteryTemperature(
+                Measurement.unavailable(DataPoint.BATTERY_TEMPERATURE, MeasurementKind.CURRENT),
+                locale,
+            ),
+        )
+        assertEquals(
+            DashboardFlowDirection.NONE,
+            DashboardFormatter.flowDirection(
+                DataPoint.BATTERY_TEMPERATURE,
+                measurement(DataPoint.BATTERY_TEMPERATURE, 24.3),
+            ),
+        )
+    }
+
+    @Test
     fun batteryBars_onlyCountFullyChargedSixths() {
         assertEquals(0, DashboardFormatter.batteryBars(null))
         assertEquals(0, DashboardFormatter.batteryBars(0.0))

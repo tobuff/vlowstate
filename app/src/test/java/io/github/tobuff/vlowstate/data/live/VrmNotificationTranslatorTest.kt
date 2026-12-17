@@ -118,6 +118,23 @@ class VrmNotificationTranslatorTest {
     }
 
     @Test
+    fun batteryTemperatureMapsToCelsiusAndHidesWhenUnavailable() {
+        val topic = "N/$portalId/system/0/Dc/Battery/Temperature"
+        val value = update(topic, """{"value":24.3}""")
+        assertEquals(DataPoint.BATTERY_TEMPERATURE, value.dataPoint)
+        assertEquals(MeasurementUnit.CELSIUS, value.unit)
+        assertEquals(24.3, value.value!!, 0.0)
+        assertEquals(DataStatus.CURRENT, value.status)
+        assertNull(value.consumptionPhase)
+
+        val unavailable = update(topic, """{"value":null}""")
+        assertEquals(DataPoint.BATTERY_TEMPERATURE, unavailable.dataPoint)
+        assertEquals(MeasurementUnit.CELSIUS, unavailable.unit)
+        assertEquals(DataStatus.UNAVAILABLE, unavailable.status)
+        assertNull(unavailable.value)
+    }
+
+    @Test
     fun mapsAllObservedTopicFamiliesToExistingDataPointsAndUnits() {
         val batteryPower = update(
             "N/$portalId/system/0/Dc/Battery/Power",

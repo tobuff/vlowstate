@@ -33,6 +33,18 @@ class VrmNotificationTopicParserTest {
             batteryPower,
         )
 
+        val batteryTemperature = parser.parse(
+            "N/$portalId/system/0/Dc/Battery/Temperature",
+            portalId,
+        )
+        assertEquals(
+            VrmNotificationTopic.BatteryTemperature(
+                portalId,
+                "N/$portalId/system/0/Dc/Battery/Temperature",
+            ),
+            batteryTemperature,
+        )
+
         val pvAc = parser.parse("N/$portalId/pvinverter/20/Ac/Power", portalId)
         assertEquals(
             VrmNotificationTopic.PvAcPower(

@@ -22,6 +22,11 @@ sealed interface VrmNotificationTopic {
         override val topic: String,
     ) : VrmNotificationTopic
 
+    data class BatteryTemperature(
+        override val portalId: String,
+        override val topic: String,
+    ) : VrmNotificationTopic
+
     data class PvAcPower(
         override val portalId: String,
         override val topic: String,
@@ -79,6 +84,9 @@ class VrmNotificationTopicParser {
 
             rest == listOf("system", "0", "Dc", "Battery", "Power") ->
                 VrmNotificationTopic.BatteryPower(portalId, topic)
+
+            rest == listOf("system", "0", "Dc", "Battery", "Temperature") ->
+                VrmNotificationTopic.BatteryTemperature(portalId, topic)
 
             rest.size == 4 &&
                 rest[0] == "pvinverter" &&

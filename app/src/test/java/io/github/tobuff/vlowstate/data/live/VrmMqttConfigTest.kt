@@ -54,9 +54,10 @@ class VrmMqttConfigTest {
         val portalId = "portal-abc"
         val filters = VrmMqttConfig.topicFiltersForPortal(portalId)
 
-        assertEquals(7, filters.size)
+        assertEquals(8, filters.size)
         assertTrue(filters.contains("N/$portalId/system/0/Dc/Battery/Soc"))
         assertTrue(filters.contains("N/$portalId/system/0/Dc/Battery/Power"))
+        assertTrue(filters.contains("N/$portalId/system/0/Dc/Battery/Temperature"))
         assertTrue(filters.contains("N/$portalId/pvinverter/+/Ac/Power"))
         assertTrue(filters.contains("N/$portalId/system/0/Dc/Pv/Power"))
         assertTrue(filters.contains("N/$portalId/system/0/Ac/Consumption/+/Power"))

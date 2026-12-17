@@ -16,6 +16,7 @@ enum class MeasurementUnit(val symbol: String) {
     PERCENT("%"),
     WATT("W"),
     KILOWATT_HOUR("kWh"),
+    CELSIUS("°C"),
 }
 
 enum class DataStatus {
@@ -73,6 +74,9 @@ enum class MeasurementSource {
  *   Batterieleistung in W (positiv = Laden, negativ = Entladen). Für diesen
  *   Punkt ist kein REST-Code live bestätigt; er wird nur aus MQTT-Live
  *   gespeist.
+ * - [BATTERY_TEMPERATURE] (`system/0/Dc/Battery/Temperature`, MQTT):
+ *   Batterietemperatur in °C; optionaler, ausschließlich lesender
+ *   Venus-/dbus-Pfad, der nur angezeigt wird, wenn ein gültiger Wert vorliegt.
  */
 enum class DataPoint(
     val unit: MeasurementUnit,
@@ -80,6 +84,7 @@ enum class DataPoint(
 ) {
     BATTERY_SOC(MeasurementUnit.PERCENT, listOf("bs")),
     BATTERY_POWER(MeasurementUnit.WATT, emptyList()),
+    BATTERY_TEMPERATURE(MeasurementUnit.CELSIUS, emptyList()),
     PV_POWER(MeasurementUnit.WATT, listOf("solar_yield", "Pdc")),
     CONSUMPTION(MeasurementUnit.WATT, listOf("consumption", "ac_loads")),
     GRID_IMPORT_ENERGY(MeasurementUnit.KILOWATT_HOUR, listOf("grid_history_from")),

@@ -62,6 +62,8 @@ object DashboardFormatter {
             DataPoint.GRID_NET_POWER,
             -> "#,##0"
 
+            DataPoint.BATTERY_TEMPERATURE -> "#,##0.0"
+
             DataPoint.GRID_IMPORT_ENERGY,
             DataPoint.GRID_EXPORT_ENERGY,
             -> "#,##0.00"
@@ -111,10 +113,25 @@ object DashboardFormatter {
             }
 
             DataPoint.BATTERY_SOC,
+            DataPoint.BATTERY_TEMPERATURE,
             DataPoint.GRID_IMPORT_ENERGY,
             DataPoint.GRID_EXPORT_ENERGY,
             -> DashboardFlowDirection.NONE
         }
+    }
+
+    /**
+     * Formatiert die optionale Batterietemperatur. Fehlt der Wert oder ist er
+     * nicht verfügbar/ungültig, liefert die Funktion `null`; die Oberfläche
+     * blendet die Temperatur dann vollständig aus.
+     */
+    fun formatBatteryTemperature(
+        measurement: Measurement?,
+        locale: Locale = Locale.getDefault(),
+    ): String? {
+        if (measurement == null) return null
+        if (measurement.dataPoint != DataPoint.BATTERY_TEMPERATURE) return null
+        return formatValue(measurement, locale)
     }
 
     fun formatTimestamp(epochMillis: Long, zoneId: ZoneId, locale: Locale): String =

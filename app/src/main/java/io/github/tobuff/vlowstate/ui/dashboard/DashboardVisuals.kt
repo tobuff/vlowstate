@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.tobuff.vlowstate.R
@@ -130,6 +132,7 @@ internal fun EnergyDashboard(
             dataPoint = DataPoint.BATTERY_SOC,
             measurement = measurements.getValue(DataPoint.BATTERY_SOC),
             batteryPower = measurements.getValue(DataPoint.BATTERY_POWER),
+            batteryTemperature = measurements.getValue(DataPoint.BATTERY_TEMPERATURE),
             locale = locale,
             size = outerSize,
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -160,6 +163,7 @@ private fun FlowTile(
     size: Dp,
     modifier: Modifier = Modifier,
     batteryPower: Measurement? = null,
+    batteryTemperature: Measurement? = null,
 ) {
     val color = tileColor(dataPoint)
     val valueText = DashboardFormatter.formatValue(measurement, locale)
@@ -168,6 +172,11 @@ private fun FlowTile(
         DashboardDisplayStatus.CURRENT
     val secondaryText = if (dataPoint == DataPoint.BATTERY_SOC) {
         batteryPowerText(batteryPower, locale)
+    } else {
+        null
+    }
+    val temperatureText = if (dataPoint == DataPoint.BATTERY_SOC) {
+        DashboardFormatter.formatBatteryTemperature(batteryTemperature, locale)
     } else {
         null
     }
@@ -185,7 +194,7 @@ private fun FlowTile(
                         start = 6.dp,
                         end = 6.dp,
                         top = size * 0.12f,
-                        bottom = size * 0.09f,
+                        bottom = size * 0.06f,
                     ),
             ) {
                 if (secondaryText != null) {
@@ -205,16 +214,31 @@ private fun FlowTile(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(y = size * 0.055f),
                 ) {
                     BatteryIcon(
                         filledBars = DashboardFormatter.batteryBars(measurement.value),
                         color = color,
                         modifier = Modifier.size(size * 0.26f),
                     )
-                    FlowValueText(valueText)
+                    FlowValueText(valueText, fontSize = 23.sp)
                 }
-                if (syncing) {
+                if (temperatureText != null) {
+                    Text(
+                        text = temperatureText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                } else if (syncing) {
                     FlowSyncingText(
                         color = color,
                         modifier = Modifier.align(Alignment.BottomCenter),
@@ -242,11 +266,14 @@ private fun FlowTile(
 }
 
 @Composable
-private fun FlowValueText(text: String) {
+private fun FlowValueText(
+    text: String,
+    fontSize: TextUnit = 20.sp,
+) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleMedium,
-        fontSize = 20.sp,
+        fontSize = fontSize,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
@@ -402,30 +429,42 @@ private fun DrawScope.drawFlowArrow(
     val length = kotlin.math.sqrt(delta.x * delta.x + delta.y * delta.y)
     if (length <= 0f) return
     val unit = Offset(delta.x / length, delta.y / length)
-    val headLength = minOf(length * 0.55f, size.width * 0.05f)
-    val headHalfWidth = headLength * 0.62f
+    val flankLength = minOf(length * 0.65f, size.width * 0.06f)
+    val halfWidth = flankLength * 0.55f
+    val notchDepth = flankLength * 0.42f
     val alpha = (0.45f + 0.55f * pulse).coerceIn(0f, 1f)
     val arrowColor = color.copy(alpha = 0.9f * alpha)
     val normal = Offset(-unit.y, unit.x)
-    val base = Offset(
-        end.x - unit.x * headLength,
-        end.y - unit.y * headLength,
+    val leftWing = Offset(
+        end.x - unit.x * flankLength + normal.x * halfWidth,
+        end.y - unit.y * flankLength + normal.y * halfWidth,
     )
-    val left = Offset(
-        base.x + normal.x * headHalfWidth,
-        base.y + normal.y * headHalfWidth,
+    val rightWing = Offset(
+        end.x - unit.x * flankLength - normal.x * halfWidth,
+        end.y - unit.y * flankLength - normal.y * halfWidth,
     )
-    val right = Offset(
-        base.x - normal.x * headHalfWidth,
-        base.y - normal.y * headHalfWidth,
+    val notch = Offset(
+        end.x - unit.x * notchDepth,
+        end.y - unit.y * notchDepth,
     )
-    val head = Path().apply {
+    val chevron = Path().apply {
         moveTo(end.x, end.y)
-        lineTo(left.x, left.y)
-        lineTo(right.x, right.y)
+        lineTo(leftWing.x, leftWing.y)
+        lineTo(notch.x, notch.y)
+        lineTo(rightWing.x, rightWing.y)
         close()
     }
-    drawPath(path = head, color = arrowColor)
+    val cornerRadius = minOf(size.width * 0.0045f, flankLength * 0.12f)
+    drawPath(path = chevron, color = arrowColor)
+    drawPath(
+        path = chevron,
+        color = arrowColor,
+        style = Stroke(
+            width = cornerRadius * 2f,
+            join = StrokeJoin.Round,
+            cap = StrokeCap.Round,
+        ),
+    )
 }
 
 @Composable

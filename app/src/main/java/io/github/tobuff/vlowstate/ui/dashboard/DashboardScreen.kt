@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -133,7 +134,8 @@ fun DashboardApp(
                         locale = locale,
                         modifier = Modifier
                             .widthIn(max = 420.dp)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .offset(y = (-24).dp),
                     )
                 } else if (state.isLoading) {
                     Row(
