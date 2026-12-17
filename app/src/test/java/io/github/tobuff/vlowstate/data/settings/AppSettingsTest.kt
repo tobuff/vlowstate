@@ -77,8 +77,17 @@ class AppSettingsTest {
     fun languageResolvesExplicitLocalesAndSystemLocale() {
         assertEquals(Locale.GERMAN, AppLanguage.GERMAN.resolveLocale(Locale.US))
         assertEquals(Locale.ENGLISH, AppLanguage.ENGLISH.resolveLocale(Locale.GERMANY))
-        assertEquals(Locale.GERMANY, AppLanguage.SYSTEM.resolveLocale(Locale.GERMANY))
-        assertEquals(Locale.US, AppLanguage.SYSTEM.resolveLocale(Locale.US))
+        assertEquals(Locale.GERMAN, AppLanguage.SYSTEM.resolveLocale(Locale.GERMANY))
+        assertEquals(Locale.GERMAN, AppLanguage.SYSTEM.resolveLocale(Locale("de", "AT")))
+        assertEquals(Locale.ENGLISH, AppLanguage.SYSTEM.resolveLocale(Locale.US))
+    }
+
+    @Test
+    fun unsupportedSystemLanguagesFallBackToEnglish() {
+        assertEquals(Locale.ENGLISH, AppLanguage.SYSTEM.resolveLocale(Locale.FRANCE))
+        assertEquals(Locale.ENGLISH, AppLanguage.SYSTEM.resolveLocale(Locale.JAPAN))
+        assertEquals(Locale.ENGLISH, AppLanguage.SYSTEM.resolveLocale(Locale("tr", "TR")))
+        assertEquals(Locale.ENGLISH, AppLanguage.SYSTEM.resolveLocale(Locale.ROOT))
     }
 
     @Test

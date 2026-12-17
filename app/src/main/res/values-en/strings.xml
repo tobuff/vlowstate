@@ -123,7 +123,7 @@
     <string name="settings_language_system">System language</string>
     <string name="settings_language_german">Deutsch</string>
     <string name="settings_language_english">English</string>
-    <string name="settings_language_hint">The language is used for the app and the widgets.</string>
+    <string name="settings_language_hint">The language is used for the app and the widgets. English is used if the system language is not supported.</string>
     <string name="settings_theme_title">Appearance</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>

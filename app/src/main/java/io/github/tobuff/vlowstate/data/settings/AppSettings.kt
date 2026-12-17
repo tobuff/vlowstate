@@ -15,7 +15,13 @@ enum class AppLanguage {
     ENGLISH;
 
     fun resolveLocale(systemLocale: Locale): Locale = when (this) {
-        SYSTEM -> systemLocale
+        // Unterstützt werden Deutsch und Englisch; jede andere Systemsprache
+        // fällt ausdrücklich auf Englisch zurück.
+        SYSTEM -> if (systemLocale.language.equals("de", ignoreCase = true)) {
+            Locale.GERMAN
+        } else {
+            Locale.ENGLISH
+        }
         GERMAN -> Locale.GERMAN
         ENGLISH -> Locale.ENGLISH
     }

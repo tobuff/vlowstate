@@ -2,9 +2,10 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="sharedpref" path="vlowstate_token.xml" />
+        <!-- Alle privaten Einstellungen, Caches und der Token bleiben lokal. -->
+        <exclude domain="sharedpref" path="." />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="sharedpref" path="vlowstate_token.xml" />
+        <exclude domain="sharedpref" path="." />
     </device-transfer>
 </data-extraction-rules>

@@ -36,8 +36,8 @@ internal val EnergyWidgetAccent = Color(0xFF64B5F6)
 private fun widgetCardModifier(): GlanceModifier = GlanceModifier
     .fillMaxSize()
     .background(ColorProvider(CardColor))
-    .cornerRadius(16.dp)
-    .padding(10.dp)
+    .cornerRadius(12.dp)
+    .padding(8.dp)
     .clickable(actionStartActivity<MainActivity>())
 
 @Composable
@@ -54,37 +54,37 @@ internal fun SingleWidgetContent(
             text = text.title,
             style = TextStyle(
                 color = ColorProvider(accent),
-                fontSize = 12.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,
         )
         Text(
             text = text.value,
-            modifier = GlanceModifier.padding(top = 2.dp),
+            modifier = GlanceModifier.padding(top = 1.dp),
             style = TextStyle(
                 color = ColorProvider(PrimaryText),
-                fontSize = 24.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,
         )
         Text(
             text = text.detail,
-            modifier = GlanceModifier.padding(top = 2.dp),
+            modifier = GlanceModifier.padding(top = 1.dp),
             style = TextStyle(
                 color = ColorProvider(SecondaryText),
-                fontSize = 11.sp,
+                fontSize = 8.sp,
             ),
             maxLines = 2,
         )
         if (text.status.isNotBlank()) {
             Text(
                 text = text.status,
-                modifier = GlanceModifier.padding(top = 2.dp),
+                modifier = GlanceModifier.padding(top = 1.dp),
                 style = TextStyle(
                     color = ColorProvider(if (text.isStale) StaleText else SecondaryText),
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                     fontWeight = if (text.isStale) FontWeight.Bold else FontWeight.Normal,
                 ),
                 maxLines = 1,
@@ -107,7 +107,7 @@ internal fun EnergyOverviewWidgetContent(
             text = text.title,
             style = TextStyle(
                 color = ColorProvider(accent),
-                fontSize = 12.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,
@@ -116,7 +116,7 @@ internal fun EnergyOverviewWidgetContent(
             Row(
                 modifier = GlanceModifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp),
+                    .padding(top = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -124,7 +124,7 @@ internal fun EnergyOverviewWidgetContent(
                     modifier = GlanceModifier.defaultWeight(),
                     style = TextStyle(
                         color = ColorProvider(SecondaryText),
-                        fontSize = 10.sp,
+                        fontSize = 8.sp,
                     ),
                     maxLines = 1,
                 )
@@ -132,7 +132,7 @@ internal fun EnergyOverviewWidgetContent(
                     text = row.value,
                     style = TextStyle(
                         color = ColorProvider(PrimaryText),
-                        fontSize = 12.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 1,
@@ -141,20 +141,20 @@ internal fun EnergyOverviewWidgetContent(
         }
         Text(
             text = text.detail,
-            modifier = GlanceModifier.padding(top = 2.dp),
+            modifier = GlanceModifier.padding(top = 1.dp),
             style = TextStyle(
                 color = ColorProvider(SecondaryText),
-                fontSize = 10.sp,
+                fontSize = 8.sp,
             ),
-            maxLines = 2,
+            maxLines = 1,
         )
         if (text.status.isNotBlank()) {
             Text(
                 text = text.status,
-                modifier = GlanceModifier.padding(top = 2.dp),
+                modifier = GlanceModifier.padding(top = 1.dp),
                 style = TextStyle(
                     color = ColorProvider(if (text.isStale) StaleText else SecondaryText),
-                    fontSize = 10.sp,
+                    fontSize = 8.sp,
                     fontWeight = if (text.isStale) FontWeight.Bold else FontWeight.Normal,
                 ),
                 maxLines = 1,

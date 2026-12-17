@@ -49,12 +49,12 @@ class WidgetPlatformTest {
 
     @Test
     fun providerInfo_usesWorkManagerAndConfigurationActivityInsteadOfClassicUpdatePeriod() {
-        val providers = listOf(
-            "vlowstate_widget_battery_info.xml",
-            "vlowstate_widget_solar_info.xml",
-            "vlowstate_widget_energy_overview_info.xml",
+        val expectedSizes = mapOf(
+            "vlowstate_widget_battery_info.xml" to Triple("110dp", "2", "2"),
+            "vlowstate_widget_solar_info.xml" to Triple("110dp", "2", "2"),
+            "vlowstate_widget_energy_overview_info.xml" to Triple("180dp", "3", "2"),
         )
-        for (name in providers) {
+        for ((name, expected) in expectedSizes) {
             val doc = DocumentBuilderFactory.newInstance()
                 .newDocumentBuilder()
                 .parse(projectFile("src/main/res/xml/$name"))
@@ -71,8 +71,11 @@ class WidgetPlatformTest {
                 provider.getAttribute("android:initialLayout"),
             )
             assertTrue(name, provider.getAttribute("android:description").isNotBlank())
-            assertTrue(name, provider.getAttribute("android:resizeMode").contains("horizontal"))
-            assertTrue(name, provider.getAttribute("android:resizeMode").contains("vertical"))
+            assertEquals(name, expected.first, provider.getAttribute("android:minWidth"))
+            assertEquals(name, "110dp", provider.getAttribute("android:minHeight"))
+            assertEquals(name, expected.second, provider.getAttribute("android:targetCellWidth"))
+            assertEquals(name, expected.third, provider.getAttribute("android:targetCellHeight"))
+            assertEquals(name, "none", provider.getAttribute("android:resizeMode"))
         }
     }
 

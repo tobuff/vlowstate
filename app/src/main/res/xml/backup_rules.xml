@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <full-backup-content>
-    <exclude domain="sharedpref" path="vlowstate_token.xml" />
+    <!-- Alle privaten Einstellungen, Caches und der Token bleiben lokal. -->
+    <exclude domain="sharedpref" path="." />
 </full-backup-content>

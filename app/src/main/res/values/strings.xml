@@ -122,7 +122,7 @@
     <string name="settings_language_system">Systemsprache</string>
     <string name="settings_language_german">Deutsch</string>
     <string name="settings_language_english">English</string>
-    <string name="settings_language_hint">Die Sprache wird für die App und die Widgets verwendet.</string>
+    <string name="settings_language_hint">Die Sprache wird für die App und die Widgets verwendet. Bei nicht unterstützter Systemsprache wird Englisch verwendet.</string>
     <string name="settings_theme_title">Darstellung</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Hell</string>

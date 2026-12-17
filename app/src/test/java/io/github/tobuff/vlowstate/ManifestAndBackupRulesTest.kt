@@ -3,7 +3,6 @@
 
 package io.github.tobuff.vlowstate
 
-import io.github.tobuff.vlowstate.data.token.SharedPreferencesTokenStorage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,20 +47,31 @@ class ManifestAndBackupRulesTest {
             ),
             permissions,
         )
+        assertTrue(
+            Regex(
+                """<uses-permission\s+android:name="android\.permission\.FOREGROUND_SERVICE"\s+tools:node="remove"\s*/>""",
+            ).containsMatchIn(manifest),
+        )
     }
 
     @Test
-    fun manifest_declaresNoServiceOrForegroundServicePermission() {
+    fun manifest_removesUnusedLibraryForegroundService() {
         val manifest = projectFile("src/main/AndroidManifest.xml").readText()
 
-        assertFalse(manifest.contains("<service"))
-        assertFalse(manifest.contains("FOREGROUND_SERVICE"))
+        assertTrue(
+            Regex(
+                """<service\s+android:name="androidx\.work\.impl\.foreground\.SystemForegroundService"\s+tools:node="remove"\s*/>""",
+            ).containsMatchIn(manifest),
+        )
+        assertFalse(
+            Regex("""<service(?![^>]*tools:node="remove")""").containsMatchIn(manifest),
+        )
         assertFalse(manifest.contains("POST_NOTIFICATIONS"))
         assertFalse(manifest.contains("WAKE_LOCK"))
     }
 
     @Test
-    fun legacyBackupRules_excludeTokenPreferencesFile() {
+    fun legacyBackupRules_excludeAllPrivatePreferences() {
         val doc = DocumentBuilderFactory.newInstance()
             .newDocumentBuilder()
             .parse(projectFile("src/main/res/xml/backup_rules.xml"))
@@ -69,11 +79,11 @@ class ManifestAndBackupRulesTest {
         assertEquals(1, excludes.length)
         val exclude = excludes.item(0) as Element
         assertEquals("sharedpref", exclude.getAttribute("domain"))
-        assertEquals(SharedPreferencesTokenStorage.PREFS_FILE_NAME, exclude.getAttribute("path"))
+        assertEquals(".", exclude.getAttribute("path"))
     }
 
     @Test
-    fun dataExtractionRules_excludeTokenPreferencesFromCloudBackupAndDeviceTransfer() {
+    fun dataExtractionRules_excludeAllPrivatePreferencesFromCloudBackupAndDeviceTransfer() {
         val doc = DocumentBuilderFactory.newInstance()
             .newDocumentBuilder()
             .parse(projectFile("src/main/res/xml/data_extraction_rules.xml"))
@@ -85,10 +95,7 @@ class ManifestAndBackupRulesTest {
             assertEquals("Ausschlüsse in $sectionName", 1, excludes.length)
             val exclude = excludes.item(0) as Element
             assertEquals("sharedpref", exclude.getAttribute("domain"))
-            assertEquals(
-                SharedPreferencesTokenStorage.PREFS_FILE_NAME,
-                exclude.getAttribute("path"),
-            )
+            assertEquals(".", exclude.getAttribute("path"))
         }
     }
 }
