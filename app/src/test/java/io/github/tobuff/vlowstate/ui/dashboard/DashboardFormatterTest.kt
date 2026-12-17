@@ -202,6 +202,14 @@ class DashboardFormatterTest {
     }
 
     @Test
+    fun formatEnergyKwh_usesTwoDecimalsAndReturnsNullForMissing() {
+        assertEquals("0,00 kWh", DashboardFormatter.formatEnergyKwh(0.0, locale))
+        assertEquals("12,35 kWh", DashboardFormatter.formatEnergyKwh(12.345, locale))
+        assertNull(DashboardFormatter.formatEnergyKwh(null, locale))
+        assertNull(DashboardFormatter.formatEnergyKwh(Double.NaN, locale))
+    }
+
+    @Test
     fun formatValue_realZeroIsValidValueNotUnavailable() {
         assertEquals(
             "0 W",

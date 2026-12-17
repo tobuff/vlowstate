@@ -3,6 +3,10 @@
 
 package io.github.tobuff.vlowstate.ui.dashboard
 
+import io.github.tobuff.vlowstate.data.energy.EnergySummary
+import io.github.tobuff.vlowstate.data.energy.EnergySummaryRange
+import io.github.tobuff.vlowstate.data.energy.EnergySummaryRangeStorage
+import io.github.tobuff.vlowstate.data.energy.EnergyTotals
 import io.github.tobuff.vlowstate.data.installations.InMemoryInstallationSelectionStorage
 import io.github.tobuff.vlowstate.data.installations.InstallationSelectionStorage
 import io.github.tobuff.vlowstate.data.live.LiveConnectionError
@@ -648,6 +652,103 @@ class DashboardControllerTest {
             assertEquals(3, server.requestCount)
         } finally {
             scope.cancel()
+        }
+    }
+
+    private class InMemoryEnergyRangeStorage(
+        initial: EnergySummaryRange? = null,
+    ) : EnergySummaryRangeStorage {
+        var value: EnergySummaryRange? = initial
+        var writes: Int = 0
+
+        override fun read(): EnergySummaryRange? = value
+
+        override fun write(range: EnergySummaryRange): Boolean {
+            writes++
+            value = range
+            return true
+        }
+    }
+
+    @Test
+    fun energySummaryLoadsAndTogglePersistsAcrossRecreation() = runBlocking {
+        installDefaultDispatcher()
+        val live = FakeLiveSession()
+        val storage = InMemoryEnergyRangeStorage()
+        var requestedSite: Long? = null
+        var requestedZone: String? = null
+        val source = io.github.tobuff.vlowstate.data.energy.EnergySummarySource { siteId, zoneId ->
+            requestedSite = siteId
+            requestedZone = zoneId.id
+            EnergySummary(
+                sinceMidnight = EnergyTotals(
+                    solarYieldKwh = 2.0,
+                    gridImportKwh = 0.5,
+                    consumptionKwh = 1.0,
+                ),
+                last24Hours = EnergyTotals(
+                    solarYieldKwh = 4.0,
+                    gridImportKwh = 1.0,
+                    consumptionKwh = 2.0,
+                ),
+            )
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val controller = DashboardController(
+            repository = repository(),
+            selectedSiteId = { 101L },
+            resolveSiteName = { "Testanlage" },
+            liveSession = live,
+            energySummarySource = source,
+            energyRangeStorage = storage,
+            resolveSiteTimeZone = { "Europe/Berlin" },
+            scope = scope,
+        )
+        val scope2 = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            controller.onForeground()
+            controller.setDashboardVisible(true)
+            awaitUntil {
+                controller.uiState.value.energySummary != null &&
+                    controller.uiState.value.current?.siteId == 101L
+            }
+            assertEquals(101L, requestedSite)
+            assertEquals("Europe/Berlin", requestedZone)
+            assertEquals(EnergySummaryRange.SINCE_MIDNIGHT, controller.uiState.value.energyRange)
+            assertEquals(
+                2.0,
+                controller.uiState.value.energySummary!!
+                    .totalsFor(controller.uiState.value.energyRange).solarYieldKwh!!,
+                0.0001,
+            )
+
+            controller.toggleEnergyRange()
+            awaitUntil {
+                controller.uiState.value.energyRange == EnergySummaryRange.LAST_24_HOURS
+            }
+            assertEquals(EnergySummaryRange.LAST_24_HOURS, storage.value)
+            assertEquals(1, storage.writes)
+            assertEquals(
+                4.0,
+                controller.uiState.value.energySummary!!
+                    .totalsFor(controller.uiState.value.energyRange).solarYieldKwh!!,
+                0.0001,
+            )
+
+            val recreated = DashboardController(
+                repository = repository(),
+                selectedSiteId = { 101L },
+                resolveSiteName = { "Testanlage" },
+                liveSession = live,
+                energyRangeStorage = storage,
+                scope = scope2,
+            )
+            awaitUntil {
+                recreated.uiState.value.energyRange == EnergySummaryRange.LAST_24_HOURS
+            }
+        } finally {
+            scope.cancel()
+            scope2.cancel()
         }
     }
 

@@ -3,6 +3,10 @@
 
 package io.github.tobuff.vlowstate.ui.dashboard
 
+import io.github.tobuff.vlowstate.data.energy.EnergySummary
+import io.github.tobuff.vlowstate.data.energy.EnergySummaryRange
+import io.github.tobuff.vlowstate.data.energy.EnergySummaryRangeStorage
+import io.github.tobuff.vlowstate.data.energy.EnergySummarySource
 import io.github.tobuff.vlowstate.data.live.LiveConnectionError
 import io.github.tobuff.vlowstate.data.live.LiveConnectionState
 import io.github.tobuff.vlowstate.data.live.LiveConnectionStatus
@@ -25,6 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.time.ZoneId
 
 /** Verbindungszustand der Live-Sitzung, getrennt von der Wertalterung. */
 enum class DashboardConnectionStatus {
@@ -84,6 +89,8 @@ data class DashboardUiState(
     val error: MeasurementLoadError? = null,
     val lastUpdatedAt: Timestamp? = null,
     val connection: DashboardConnectionUi = DashboardConnectionUi(),
+    val energyRange: EnergySummaryRange = EnergySummaryRange.SINCE_MIDNIGHT,
+    val energySummary: EnergySummary? = null,
 )
 
 private data class SiteMetadata(
@@ -106,9 +113,20 @@ class DashboardController(
     private val selectedSiteId: () -> Long?,
     private val resolveSiteName: suspend (Long) -> String?,
     private val liveSession: LiveSession?,
+    private val energySummarySource: EnergySummarySource? = null,
+    private val energyRangeStorage: EnergySummaryRangeStorage? = null,
+    private val resolveSiteTimeZone: suspend (Long) -> String? = { null },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val siteMetadata = MutableStateFlow(SiteMetadata(siteId = selectedSiteId()))
+    private val energyRange = MutableStateFlow(
+        try {
+            energyRangeStorage?.read()
+        } catch (e: Exception) {
+            null
+        } ?: EnergySummaryRange.SINCE_MIDNIGHT,
+    )
+    private val energySummary = MutableStateFlow<EnergySummary?>(null)
     private val syncMutex = Mutex()
 
     @Volatile
@@ -122,13 +140,17 @@ class DashboardController(
 
     private var snapshotJob: Job? = null
     private var nameJob: Job? = null
+    private var energyJob: Job? = null
+    private var energySummarySiteId: Long? = null
 
     val uiState: StateFlow<DashboardUiState> =
         combine(
             repository.state,
             liveSession?.state ?: MutableStateFlow(LiveConnectionState()),
             siteMetadata,
-        ) { repositoryState, liveState, site ->
+            energySummary,
+            energyRange,
+        ) { repositoryState, liveState, site, summary, range ->
             DashboardUiState(
                 siteId = site.siteId,
                 siteName = site.siteName,
@@ -137,11 +159,16 @@ class DashboardController(
                 error = repositoryState.error,
                 lastUpdatedAt = repositoryState.lastUpdatedAt,
                 connection = mapLiveConnectionState(liveState),
+                energyRange = range,
+                energySummary = summary,
             )
         }.stateIn(
             scope = scope,
             started = SharingStarted.Eagerly,
-            initialValue = DashboardUiState(siteId = selectedSiteId()),
+            initialValue = DashboardUiState(
+                siteId = selectedSiteId(),
+                energyRange = energyRange.value,
+            ),
         )
 
     fun onForeground() {
@@ -173,6 +200,10 @@ class DashboardController(
                 nameJob = null
                 snapshotJob?.cancel()
                 snapshotJob = null
+                energyJob?.cancel()
+                energyJob = null
+                energySummarySiteId = null
+                energySummary.value = null
                 try {
                     liveSession?.stop()
                 } catch (e: CancellationException) {
@@ -196,6 +227,29 @@ class DashboardController(
             } catch (e: Exception) {
                 // Fehler werden bereits über den Repository-State angezeigt.
             }
+            syncMutex.withLock {
+                val site = activeSiteId
+                if (site != null && foreground && dashboardVisible) {
+                    startEnergyLoadLocked(site)
+                }
+            }
+        }
+    }
+
+    /**
+     * Wechselt die kWh-Anzeige zwischen „Seit 0:00 Uhr“ und „In den letzten
+     * 24h“ und speichert die zuletzt gewählte Ansicht dauerhaft.
+     */
+    fun toggleEnergyRange() {
+        val next = energyRange.value.toggled()
+        energyRange.value = next
+        val storage = energyRangeStorage ?: return
+        try {
+            storage.write(next)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Ein Speicherfehler darf die Anzeige nicht blockieren.
         }
     }
 
@@ -216,6 +270,8 @@ class DashboardController(
                 val previousSnapshot = snapshotJob
                 previousSnapshot?.cancel()
                 snapshotJob = null
+                energyJob?.cancel()
+                energyJob = null
 
                 if (target == null) {
                     try {
@@ -277,6 +333,38 @@ class DashboardController(
                         }
                     }
                 }
+                startEnergyLoadLocked(target)
+            }
+        }
+    }
+
+    private fun startEnergyLoadLocked(siteId: Long) {
+        val source = energySummarySource ?: return
+        energyJob?.cancel()
+        energyJob = null
+        if (energySummarySiteId != siteId) {
+            energySummarySiteId = siteId
+            energySummary.value = null
+        }
+        energyJob = scope.launch {
+            val zoneId = try {
+                resolveSiteTimeZone(siteId)
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { zone -> runCatching { ZoneId.of(zone) }.getOrNull() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            } ?: ZoneId.systemDefault()
+            val summary = try {
+                source.load(siteId, zoneId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (activeSiteId == siteId) {
+                energySummary.value = summary
             }
         }
     }

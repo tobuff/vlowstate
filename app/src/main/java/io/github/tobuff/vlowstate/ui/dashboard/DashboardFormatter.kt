@@ -66,6 +66,8 @@ object DashboardFormatter {
 
             DataPoint.GRID_IMPORT_ENERGY,
             DataPoint.GRID_EXPORT_ENERGY,
+            DataPoint.SOLAR_YIELD_ENERGY,
+            DataPoint.CONSUMPTION_ENERGY,
             -> "#,##0.00"
         }
         val format = DecimalFormat(pattern, DecimalFormatSymbols(locale))
@@ -116,6 +118,8 @@ object DashboardFormatter {
             DataPoint.BATTERY_TEMPERATURE,
             DataPoint.GRID_IMPORT_ENERGY,
             DataPoint.GRID_EXPORT_ENERGY,
+            DataPoint.SOLAR_YIELD_ENERGY,
+            DataPoint.CONSUMPTION_ENERGY,
             -> DashboardFlowDirection.NONE
         }
     }
@@ -125,6 +129,21 @@ object DashboardFormatter {
      * nicht verfügbar/ungültig, liefert die Funktion `null`; die Oberfläche
      * blendet die Temperatur dann vollständig aus.
      */
+    /**
+     * Formatiert eine Energie-Tagessumme in kWh mit zwei Dezimalstellen.
+     * Fehlt der Wert, liefert die Funktion `null`; die Oberfläche zeigt dann
+     * den Platzhalter statt einer erfundenen `0`.
+     */
+    fun formatEnergyKwh(
+        value: Double?,
+        locale: Locale = Locale.getDefault(),
+    ): String? {
+        if (value == null || !value.isFinite()) return null
+        val format = DecimalFormat("#,##0.00", DecimalFormatSymbols(locale))
+        format.isGroupingUsed = true
+        return "${format.format(value)} kWh"
+    }
+
     fun formatBatteryTemperature(
         measurement: Measurement?,
         locale: Locale = Locale.getDefault(),

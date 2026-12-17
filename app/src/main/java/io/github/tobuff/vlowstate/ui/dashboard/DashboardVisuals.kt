@@ -209,15 +209,15 @@ private fun FlowTile(
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.align(Alignment.TopCenter),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset(y = size * 0.045f),
                     )
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .offset(y = size * 0.09f),
+                    modifier = Modifier.align(Alignment.Center),
                 ) {
                     BatteryIcon(
                         filledBars = DashboardFormatter.batteryBars(measurement.value),
@@ -239,7 +239,7 @@ private fun FlowTile(
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .offset(y = (-size * 0.045f)),
+                            .offset(y = (-size * 0.09f)),
                     )
                 } else if (syncing) {
                     FlowSyncingText(

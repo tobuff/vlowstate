@@ -66,6 +66,9 @@ enum class MeasurementSource {
  *   15-Minuten-Bucket in kWh – reiner Netzbezug.
  * - [GRID_EXPORT_ENERGY] (`grid_history_to`): ins Netz eingespeiste Energie je
  *   15-Minuten-Bucket in kWh.
+ * - [SOLAR_YIELD_ENERGY] (`total_solar_yield`) und [CONSUMPTION_ENERGY]
+ *   (`total_consumption`): PV-Ertrag bzw. Verbrauch je 15-Minuten-Bucket in
+ *   kWh (`type=live_feed`).
  * - [GRID_NET_POWER] (`from_to_grid`, alternativ `grid_meter`): vorzeichen-
  *   behafteter Netto-Netzfluss in W (positiv = Bezug, negativ = Einspeisung).
  *   Dies ist ausdrücklich kein reiner Netzbezug und wird nicht in
@@ -89,6 +92,8 @@ enum class DataPoint(
     CONSUMPTION(MeasurementUnit.WATT, listOf("consumption", "ac_loads")),
     GRID_IMPORT_ENERGY(MeasurementUnit.KILOWATT_HOUR, listOf("grid_history_from")),
     GRID_EXPORT_ENERGY(MeasurementUnit.KILOWATT_HOUR, listOf("grid_history_to")),
+    SOLAR_YIELD_ENERGY(MeasurementUnit.KILOWATT_HOUR, listOf("total_solar_yield")),
+    CONSUMPTION_ENERGY(MeasurementUnit.KILOWATT_HOUR, listOf("total_consumption")),
     GRID_NET_POWER(MeasurementUnit.WATT, listOf("from_to_grid", "grid_meter"));
 
     companion object {

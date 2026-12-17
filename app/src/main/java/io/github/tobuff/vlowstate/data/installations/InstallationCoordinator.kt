@@ -117,6 +117,18 @@ class InstallationCoordinator(
         return loaded.installations.firstOrNull { it.id == siteId }?.name?.takeIf { it.isNotBlank() }
     }
 
+    /**
+     * Liefert die von VRM gemeldete Zeitzone der Anlage für die lokale
+     * Tagesgrenze der kWh-Auswertung; Fehler ergeben `null`.
+     */
+    suspend fun resolveSiteTimezone(siteId: Long): String? {
+        if (siteId <= 0L) return null
+        val cached = cachedInstallations?.firstOrNull { it.id == siteId }
+        if (cached != null) return cached.timezone
+        val loaded = loadInstallations() as? InstallationsLoadResult.Success ?: return null
+        return loaded.installations.firstOrNull { it.id == siteId }?.timezone
+    }
+
     fun selectedSiteId(): Long? = try {
         selectionStorage.readSelectedSiteId()?.takeIf { it > 0L }
     } catch (e: Exception) {

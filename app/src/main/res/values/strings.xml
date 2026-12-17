@@ -74,4 +74,10 @@
     <string name="dashboard_syncing">Syncing…</string>
     <string name="dashboard_battery_charging">Laden %1$s</string>
     <string name="dashboard_battery_discharging">Entladen %1$s</string>
+    <string name="dashboard_energy_since_midnight">Seit 0:00 Uhr</string>
+    <string name="dashboard_energy_last_24h">In den letzten 24h</string>
+    <string name="dashboard_energy_solar">Solarertrag</string>
+    <string name="dashboard_energy_grid">Netz</string>
+    <string name="dashboard_energy_consumption">Verbrauch</string>
+    <string name="dashboard_energy_line">%1$s: %2$s</string>
 </resources>

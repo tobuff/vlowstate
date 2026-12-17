@@ -4,6 +4,10 @@
 package io.github.tobuff.vlowstate
 
 import android.app.Application
+import io.github.tobuff.vlowstate.data.energy.EnergySummaryRangeStorage
+import io.github.tobuff.vlowstate.data.energy.EnergySummarySource
+import io.github.tobuff.vlowstate.data.energy.SharedPreferencesEnergySummaryRangeStorage
+import io.github.tobuff.vlowstate.data.energy.VrmEnergySummaryRepository
 import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
 import io.github.tobuff.vlowstate.data.installations.InstallationSelectionStorage
 import io.github.tobuff.vlowstate.data.installations.SharedPreferencesInstallationSelectionStorage
@@ -21,6 +25,7 @@ import io.github.tobuff.vlowstate.data.token.KeystoreTokenCipher
 import io.github.tobuff.vlowstate.data.token.SharedPreferencesTokenStorage
 import io.github.tobuff.vlowstate.data.token.TokenRepository
 import io.github.tobuff.vlowstate.data.token.TokenSetupCoordinator
+import io.github.tobuff.vlowstate.data.vrm.VrmApiClient
 import io.github.tobuff.vlowstate.ui.dashboard.DashboardController
 
 /**
@@ -40,6 +45,25 @@ class VlowstateApplication : Application() {
         SharedPreferencesInstallationSelectionStorage(applicationContext)
     }
 
+    private val energyRangeStorage: EnergySummaryRangeStorage by lazy {
+        SharedPreferencesEnergySummaryRangeStorage(applicationContext)
+    }
+
+    // Ein gemeinsamer HTTP-Client für alle lesenden VRM-Aufrufe vermeidet
+    // unnötige Thread- und Verbindungspools pro Anfrage.
+    private val vrmHttpClient by lazy { VrmApiClient.defaultHttpClient() }
+
+    private val vrmApiClientFactory: (String) -> VrmApiClient = { token ->
+        VrmApiClient(token = token, httpClient = vrmHttpClient)
+    }
+
+    private val energySummaryRepository: EnergySummarySource by lazy {
+        VrmEnergySummaryRepository(
+            tokenRepository = tokenRepository,
+            apiClientFactory = vrmApiClientFactory,
+        )
+    }
+
     val tokenSetupCoordinator: TokenSetupCoordinator by lazy {
         TokenSetupCoordinator(
             repository = tokenRepository,
@@ -55,6 +79,7 @@ class VlowstateApplication : Application() {
         InstallationCoordinator(
             tokenRepository = tokenRepository,
             selectionStorage = selectionStorage,
+            apiClientFactory = vrmApiClientFactory,
         )
     }
 
@@ -63,6 +88,7 @@ class VlowstateApplication : Application() {
             tokenRepository = tokenRepository,
             selectionStorage = selectionStorage,
             cacheStorage = SharedPreferencesMeasurementCacheStorage(applicationContext),
+            apiClientFactory = vrmApiClientFactory,
         )
     }
 
@@ -98,6 +124,9 @@ class VlowstateApplication : Application() {
             selectedSiteId = { installationCoordinator.selectedSiteId() },
             resolveSiteName = { siteId -> installationCoordinator.resolveSiteName(siteId) },
             liveSession = foregroundLiveCoordinator,
+            energySummarySource = energySummaryRepository,
+            energyRangeStorage = energyRangeStorage,
+            resolveSiteTimeZone = { siteId -> installationCoordinator.resolveSiteTimezone(siteId) },
         )
     }
 }

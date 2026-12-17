@@ -101,8 +101,22 @@ class VrmStatsTranslatorTest {
         assertEquals(DataStatus.UNAVAILABLE, pv.status)
         assertNull(pv.value)
 
-        assertTrue("total_consumption" in snapshot.unknownCodes)
-        assertTrue("total_solar_yield" in snapshot.unknownCodes)
+        val totalConsumption = snapshot.measurement(DataPoint.CONSUMPTION_ENERGY)
+        assertEquals("total_consumption", totalConsumption.sourceCode)
+        assertEquals(MeasurementUnit.KILOWATT_HOUR, totalConsumption.unit)
+        assertEquals(DataStatus.CURRENT, totalConsumption.status)
+        assertEquals(0.195, totalConsumption.value!!, 0.0001)
+
+        val totalSolar = snapshot.measurement(DataPoint.SOLAR_YIELD_ENERGY)
+        assertEquals("total_solar_yield", totalSolar.sourceCode)
+        assertEquals(MeasurementUnit.KILOWATT_HOUR, totalSolar.unit)
+        assertEquals(DataStatus.CURRENT, totalSolar.status)
+        assertEquals(0.362, totalSolar.value!!, 0.0001)
+
+        assertEquals(DataStatus.CURRENT, snapshot.statusForCode("total_consumption"))
+        assertEquals(DataStatus.CURRENT, snapshot.statusForCode("total_solar_yield"))
+        assertTrue("total_consumption" !in snapshot.unknownCodes)
+        assertTrue("total_solar_yield" !in snapshot.unknownCodes)
     }
 
     @Test

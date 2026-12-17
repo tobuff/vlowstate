@@ -5,6 +5,7 @@ package io.github.tobuff.vlowstate.ui.dashboard
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,10 +31,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.tobuff.vlowstate.R
+import io.github.tobuff.vlowstate.data.energy.EnergySummary
+import io.github.tobuff.vlowstate.data.energy.EnergySummaryRange
+import io.github.tobuff.vlowstate.data.energy.EnergyTotals
 import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadError
 import java.util.Locale
 
@@ -156,8 +161,74 @@ fun DashboardApp(
                     )
                 }
             }
+
+            EnergySummarySection(
+                summary = state.energySummary,
+                range = state.energyRange,
+                locale = locale,
+                onToggle = controller::toggleEnergyRange,
+            )
         }
     }
+}
+
+@Composable
+private fun EnergySummarySection(
+    summary: EnergySummary?,
+    range: EnergySummaryRange,
+    locale: Locale,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val totals = summary?.totalsFor(range) ?: EnergyTotals.EMPTY
+    val heading = when (range) {
+        EnergySummaryRange.SINCE_MIDNIGHT ->
+            stringResource(R.string.dashboard_energy_since_midnight)
+        EnergySummaryRange.LAST_24_HOURS ->
+            stringResource(R.string.dashboard_energy_last_24h)
+    }
+    val unavailable = stringResource(R.string.dashboard_value_unavailable)
+    val solar = DashboardFormatter.formatEnergyKwh(totals.solarYieldKwh, locale) ?: unavailable
+    val grid = DashboardFormatter.formatEnergyKwh(totals.gridImportKwh, locale) ?: unavailable
+    val consumption = DashboardFormatter.formatEnergyKwh(totals.consumptionKwh, locale)
+        ?: unavailable
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onToggle)
+            .padding(vertical = 4.dp),
+    ) {
+        Text(
+            text = heading,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        EnergySummaryLine(
+            label = stringResource(R.string.dashboard_energy_solar),
+            value = solar,
+        )
+        EnergySummaryLine(
+            label = stringResource(R.string.dashboard_energy_grid),
+            value = grid,
+        )
+        EnergySummaryLine(
+            label = stringResource(R.string.dashboard_energy_consumption),
+            value = consumption,
+        )
+    }
+}
+
+@Composable
+private fun EnergySummaryLine(
+    label: String,
+    value: String,
+) {
+    Text(
+        text = stringResource(R.string.dashboard_energy_line, label, value),
+        style = MaterialTheme.typography.bodyLarge,
+    )
 }
 
 @Composable
