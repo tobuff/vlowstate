@@ -67,10 +67,11 @@ data class EnergyStatsWindow(
 object EnergySummaryCalculator {
     const val BUCKET_MILLIS: Long = 15L * 60L * 1000L
     private const val BUCKETS_PER_DAY = 96
+    private const val ONE_DAY_MILLIS: Long = BUCKETS_PER_DAY * BUCKET_MILLIS
 
     fun windowFor(nowMillis: Long, zoneId: ZoneId): EnergyStatsWindow {
         val alignedEnd = floorBucket(nowMillis)
-        val last24Start = alignedEnd - BUCKETS_PER_DAY * BUCKET_MILLIS
+        val last24Start = alignedEnd - ONE_DAY_MILLIS
         val dayStart = startOfDay(nowMillis, zoneId)
         val queryStart = floorBucket(minOf(dayStart, last24Start))
         return EnergyStatsWindow(startMillis = queryStart, endMillis = alignedEnd)
@@ -82,7 +83,7 @@ object EnergySummaryCalculator {
         zoneId: ZoneId,
     ): EnergySummary {
         val alignedEnd = floorBucket(nowMillis)
-        val last24Start = alignedEnd - BUCKETS_PER_DAY * BUCKET_MILLIS
+        val last24Start = alignedEnd - ONE_DAY_MILLIS
         val dayStart = startOfDay(nowMillis, zoneId)
         return EnergySummary(
             sinceMidnight = totalsBetween(snapshot, dayStart, alignedEnd),
@@ -125,14 +126,19 @@ object EnergySummaryCalculator {
         if (series.status != DataStatus.CURRENT && series.status != DataStatus.STALE) {
             return null
         }
-        val values = series.points.filter { point ->
+        var total = 0.0
+        var count = 0
+        for (point in series.points) {
             val timestamp = point.timestamp.epochMillis
-            timestamp >= startMillis &&
+            if (timestamp >= startMillis &&
                 timestamp + BUCKET_MILLIS <= endMillis &&
                 point.mean.isFinite()
-        }.map { it.mean }
-        if (values.isEmpty()) return null
-        return values.sum()
+            ) {
+                total += point.mean
+                count++
+            }
+        }
+        return if (count == 0) null else total
     }
 
     private fun floorBucket(millis: Long): Long =

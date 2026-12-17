@@ -73,7 +73,6 @@ class VrmNotificationTopicParser {
         if (!topic.startsWith("N/")) return null
         val segments = topic.split('/')
         if (segments.size < 5 || segments.any { it.isEmpty() }) return null
-        if (segments[0] != "N") return null
         val portalId = segments[1]
         if (portalId != expectedPortalId) return null
         val rest = segments.drop(2)

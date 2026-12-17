@@ -49,6 +49,7 @@ sealed interface StatsTranslationResult {
 object VrmStatsTranslator {
     private val json = Json { ignoreUnknownKeys = true }
     private const val FIFTEEN_MINUTES_SECONDS = 900L
+    private val knownCodes = DataPoint.entries.flatMap { it.apiCodes }.toSet()
 
     fun translate(
         rawJson: String,
@@ -87,7 +88,6 @@ object VrmStatsTranslator {
         val series = DataPoint.entries.associateWith { point ->
             resolveSeries(point, grouped, kind, windowSeconds)
         }
-        val knownCodes = DataPoint.entries.flatMap { it.apiCodes }.toSet()
         val unknownCodes = grouped.keys.filterTo(mutableSetOf()) { it !in knownCodes }
         return StatsTranslationResult.Success(
             MeasurementSnapshot(series = series, unknownCodes = unknownCodes),
@@ -149,33 +149,41 @@ object VrmStatsTranslator {
                 ?: return invalidSeries(point, code, kind, windowSeconds)
             points.add(parsed)
         }
-        return MeasurementSeries(
-            dataPoint = point,
+        return series(
+            point = point,
             sourceCode = code,
-            unit = point.unit,
             kind = kind,
+            windowSeconds = windowSeconds,
             status = DataStatus.CURRENT,
             points = points.sortedBy { it.timestamp.epochMillis },
-            windowSeconds = windowSeconds,
-            source = MeasurementSource.VRM_STATS,
         )
     }
+
+    private fun series(
+        point: DataPoint,
+        sourceCode: String?,
+        kind: MeasurementKind,
+        windowSeconds: Long?,
+        status: DataStatus,
+        points: List<MeasurementPoint> = emptyList(),
+    ): MeasurementSeries = MeasurementSeries(
+        dataPoint = point,
+        sourceCode = sourceCode,
+        unit = point.unit,
+        kind = kind,
+        status = status,
+        points = points,
+        windowSeconds = windowSeconds,
+        source = MeasurementSource.VRM_STATS,
+    )
 
     private fun parsePoint(element: JsonElement): MeasurementPoint? {
         if (element !is JsonArray) return null
         if (element.size !in 2..4) return null
         val timestampMillis = element[0].asEpochMillis() ?: return null
         val mean = element[1].asFiniteDouble() ?: return null
-        val min = if (element.size >= 3) {
-            element[2].asFiniteDouble() ?: return null
-        } else {
-            null
-        }
-        val max = if (element.size >= 4) {
-            element[3].asFiniteDouble() ?: return null
-        } else {
-            null
-        }
+        val min = element.getOrNull(2)?.let { it.asFiniteDouble() ?: return null }
+        val max = element.getOrNull(3)?.let { it.asFiniteDouble() ?: return null }
         return MeasurementPoint(
             timestamp = Timestamp.fromMillis(timestampMillis),
             mean = mean,
@@ -189,15 +197,12 @@ object VrmStatsTranslator {
         sourceCode: String?,
         kind: MeasurementKind,
         windowSeconds: Long?,
-    ): MeasurementSeries = MeasurementSeries(
-        dataPoint = point,
+    ): MeasurementSeries = series(
+        point = point,
         sourceCode = sourceCode,
-        unit = point.unit,
         kind = kind,
-        status = DataStatus.UNAVAILABLE,
-        points = emptyList(),
         windowSeconds = windowSeconds,
-        source = MeasurementSource.VRM_STATS,
+        status = DataStatus.UNAVAILABLE,
     )
 
     private fun invalidSeries(
@@ -205,15 +210,12 @@ object VrmStatsTranslator {
         sourceCode: String?,
         kind: MeasurementKind,
         windowSeconds: Long?,
-    ): MeasurementSeries = MeasurementSeries(
-        dataPoint = point,
+    ): MeasurementSeries = series(
+        point = point,
         sourceCode = sourceCode,
-        unit = point.unit,
         kind = kind,
-        status = DataStatus.INVALID,
-        points = emptyList(),
         windowSeconds = windowSeconds,
-        source = MeasurementSource.VRM_STATS,
+        status = DataStatus.INVALID,
     )
 
     private fun JsonElement.isUnavailableValue(): Boolean {

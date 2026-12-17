@@ -97,8 +97,15 @@ enum class DataPoint(
     GRID_NET_POWER(MeasurementUnit.WATT, listOf("from_to_grid", "grid_meter"));
 
     companion object {
-        fun fromApiCode(code: String): DataPoint? =
-            entries.firstOrNull { code in it.apiCodes }
+        private val codeIndex: Map<String, DataPoint> = buildMap {
+            for (point in DataPoint.entries) {
+                for (code in point.apiCodes) {
+                    putIfAbsent(code, point)
+                }
+            }
+        }
+
+        fun fromApiCode(code: String): DataPoint? = codeIndex[code]
     }
 }
 
@@ -193,38 +200,13 @@ data class MeasurementSeries(
 
     fun latest(): Measurement {
         if (status != DataStatus.CURRENT && status != DataStatus.STALE) {
-            return Measurement(
-                dataPoint = dataPoint,
-                value = null,
-                unit = unit,
-                timestamp = null,
-                kind = kind,
-                status = status,
-                sourceCode = sourceCode,
-                windowSeconds = windowSeconds,
-                source = source,
-                receivedAt = receivedAt,
-            )
+            return toMeasurement(value = null, timestamp = null)
         }
         if (latestValue != null) {
-            return Measurement(
-                dataPoint = dataPoint,
-                value = latestValue,
-                unit = unit,
-                timestamp = null,
-                kind = kind,
-                status = status,
-                min = null,
-                max = null,
-                sourceCode = sourceCode,
-                windowSeconds = windowSeconds,
-                source = source,
-                receivedAt = receivedAt,
-            )
+            return toMeasurement(value = latestValue, timestamp = null)
         }
         val latestPoint = points.maxByOrNull { it.timestamp.epochMillis }
-        if (latestPoint == null) {
-            return Measurement.unavailable(
+            ?: return Measurement.unavailable(
                 dataPoint,
                 kind,
                 sourceCode,
@@ -232,22 +214,33 @@ data class MeasurementSeries(
                 source = source,
                 receivedAt = receivedAt,
             )
-        }
-        return Measurement(
-            dataPoint = dataPoint,
+        return toMeasurement(
             value = latestPoint.mean,
-            unit = unit,
             timestamp = latestPoint.timestamp,
-            kind = kind,
-            status = status,
             min = latestPoint.min,
             max = latestPoint.max,
-            sourceCode = sourceCode,
-            windowSeconds = windowSeconds,
-            source = source,
-            receivedAt = receivedAt,
         )
     }
+
+    private fun toMeasurement(
+        value: Double?,
+        timestamp: Timestamp?,
+        min: Double? = null,
+        max: Double? = null,
+    ): Measurement = Measurement(
+        dataPoint = dataPoint,
+        value = value,
+        unit = unit,
+        timestamp = timestamp,
+        kind = kind,
+        status = status,
+        min = min,
+        max = max,
+        sourceCode = sourceCode,
+        windowSeconds = windowSeconds,
+        source = source,
+        receivedAt = receivedAt,
+    )
 
     fun withFreshness(nowEpochMillis: Long, maxAgeMillis: Long): MeasurementSeries {
         require(maxAgeMillis >= 0L)

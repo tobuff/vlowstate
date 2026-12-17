@@ -199,16 +199,8 @@ private fun FlowTile(
                     ),
             ) {
                 if (secondaryText != null) {
-                    Text(
+                    BatterySubText(
                         text = secondaryText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .offset(y = size * 0.045f),
@@ -227,16 +219,8 @@ private fun FlowTile(
                     FlowValueText(valueText, fontSize = 23.sp)
                 }
                 if (temperatureText != null) {
-                    Text(
+                    BatterySubText(
                         text = temperatureText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .offset(y = (-size * 0.09f)),
@@ -266,6 +250,25 @@ private fun FlowTile(
             }
         }
     }
+}
+
+@Composable
+private fun BatterySubText(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -567,10 +570,13 @@ private fun DrawScope.drawHouseAndCar(color: Color) {
     val light = lerp(color, Color.White, 0.42f)
 
     // Haus: Dach und Wände.
+    val roofLeft = pt(0.10f, 0.48f)
+    val roofTop = pt(0.40f, 0.17f)
+    val roofRight = pt(0.70f, 0.48f)
     val roof = Path().apply {
-        moveTo(pt(0.10f, 0.48f).x, pt(0.10f, 0.48f).y)
-        lineTo(pt(0.40f, 0.17f).x, pt(0.40f, 0.17f).y)
-        lineTo(pt(0.70f, 0.48f).x, pt(0.70f, 0.48f).y)
+        moveTo(roofLeft.x, roofLeft.y)
+        lineTo(roofTop.x, roofTop.y)
+        lineTo(roofRight.x, roofRight.y)
     }
     drawPath(
         path = roof,
@@ -601,11 +607,15 @@ private fun DrawScope.drawHouseAndCar(color: Color) {
         size = Size(size.width * 0.46f, size.height * 0.15f),
         cornerRadius = CornerRadius(size.minDimension * 0.055f),
     )
+    val cabinLeft = pt(0.55f, 0.69f)
+    val cabinTopLeft = pt(0.61f, 0.59f)
+    val cabinTopRight = pt(0.77f, 0.59f)
+    val cabinRight = pt(0.84f, 0.69f)
     val cabin = Path().apply {
-        moveTo(pt(0.55f, 0.69f).x, pt(0.55f, 0.69f).y)
-        lineTo(pt(0.61f, 0.59f).x, pt(0.61f, 0.59f).y)
-        lineTo(pt(0.77f, 0.59f).x, pt(0.77f, 0.59f).y)
-        lineTo(pt(0.84f, 0.69f).x, pt(0.84f, 0.69f).y)
+        moveTo(cabinLeft.x, cabinLeft.y)
+        lineTo(cabinTopLeft.x, cabinTopLeft.y)
+        lineTo(cabinTopRight.x, cabinTopRight.y)
+        lineTo(cabinRight.x, cabinRight.y)
         close()
     }
     drawPath(path = cabin, color = light)

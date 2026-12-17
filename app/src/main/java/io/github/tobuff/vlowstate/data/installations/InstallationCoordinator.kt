@@ -10,6 +10,7 @@ import io.github.tobuff.vlowstate.data.vrm.VrmApiError
 import io.github.tobuff.vlowstate.data.vrm.VrmApiResult
 import io.github.tobuff.vlowstate.data.vrm.toDomain
 import io.github.tobuff.vlowstate.domain.model.Installation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -62,6 +63,8 @@ class InstallationCoordinator(
 
         val client = try {
             apiClientFactory(token)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return@withContext InstallationsLoadResult.Failure(InstallationLoadError.INVALID_RESPONSE)
         }
@@ -73,6 +76,8 @@ class InstallationCoordinator(
                     result.error.toLoadError(),
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return@withContext InstallationsLoadResult.Failure(InstallationLoadError.INVALID_RESPONSE)
         }
@@ -88,6 +93,8 @@ class InstallationCoordinator(
                     result.error.toLoadError(),
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             InstallationsLoadResult.Failure(InstallationLoadError.INVALID_RESPONSE)
         }
@@ -109,24 +116,21 @@ class InstallationCoordinator(
      * Bestand; nur wenn noch nichts geladen wurde, wird die Anlagenliste
      * einmalig nachgeladen. Fehler ergeben `null` (kein Fallback auf eine ID).
      */
-    suspend fun resolveSiteName(siteId: Long): String? {
-        if (siteId <= 0L) return null
-        val cached = cachedInstallations?.firstOrNull { it.id == siteId }
-        if (cached != null) return cached.name.takeIf { it.isNotBlank() }
-        val loaded = loadInstallations() as? InstallationsLoadResult.Success ?: return null
-        return loaded.installations.firstOrNull { it.id == siteId }?.name?.takeIf { it.isNotBlank() }
-    }
+    suspend fun resolveSiteName(siteId: Long): String? =
+        findInstallation(siteId)?.name?.takeIf { it.isNotBlank() }
 
     /**
      * Liefert die von VRM gemeldete Zeitzone der Anlage für die lokale
      * Tagesgrenze der kWh-Auswertung; Fehler ergeben `null`.
      */
-    suspend fun resolveSiteTimezone(siteId: Long): String? {
+    suspend fun resolveSiteTimezone(siteId: Long): String? =
+        findInstallation(siteId)?.timezone
+
+    private suspend fun findInstallation(siteId: Long): Installation? {
         if (siteId <= 0L) return null
-        val cached = cachedInstallations?.firstOrNull { it.id == siteId }
-        if (cached != null) return cached.timezone
+        cachedInstallations?.firstOrNull { it.id == siteId }?.let { return it }
         val loaded = loadInstallations() as? InstallationsLoadResult.Success ?: return null
-        return loaded.installations.firstOrNull { it.id == siteId }?.timezone
+        return loaded.installations.firstOrNull { it.id == siteId }
     }
 
     fun selectedSiteId(): Long? = try {

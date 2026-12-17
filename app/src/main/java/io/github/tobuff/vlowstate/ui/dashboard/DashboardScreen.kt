@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
@@ -34,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.tobuff.vlowstate.R
 import io.github.tobuff.vlowstate.data.energy.EnergySummary
@@ -188,16 +191,22 @@ private fun EnergySummarySection(
             stringResource(R.string.dashboard_energy_last_24h)
     }
     val unavailable = stringResource(R.string.dashboard_value_unavailable)
-    val solar = DashboardFormatter.formatEnergyKwh(totals.solarYieldKwh, locale) ?: unavailable
-    val grid = DashboardFormatter.formatEnergyKwh(totals.gridImportKwh, locale) ?: unavailable
-    val consumption = DashboardFormatter.formatEnergyKwh(totals.consumptionKwh, locale)
-        ?: unavailable
+    val rows = listOf(
+        stringResource(R.string.dashboard_energy_solar) to
+            DashboardFormatter.formatEnergyKwhParts(totals.solarYieldKwh, locale),
+        stringResource(R.string.dashboard_energy_grid) to
+            DashboardFormatter.formatEnergyKwhParts(totals.gridImportKwh, locale),
+        stringResource(R.string.dashboard_energy_consumption) to
+            DashboardFormatter.formatEnergyKwhParts(totals.consumptionKwh, locale),
+    )
+    val lineStyle = MaterialTheme.typography.bodyLarge
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = modifier
             .fillMaxWidth()
+            .offset(y = (-24).dp)
             .clickable(role = Role.Button, onClick = onToggle)
             .padding(vertical = 4.dp),
     ) {
@@ -205,30 +214,43 @@ private fun EnergySummarySection(
             text = heading,
             style = MaterialTheme.typography.titleMedium,
         )
-        EnergySummaryLine(
-            label = stringResource(R.string.dashboard_energy_solar),
-            value = solar,
-        )
-        EnergySummaryLine(
-            label = stringResource(R.string.dashboard_energy_grid),
-            value = grid,
-        )
-        EnergySummaryLine(
-            label = stringResource(R.string.dashboard_energy_consumption),
-            value = consumption,
-        )
+        Row {
+            Column(horizontalAlignment = Alignment.End) {
+                rows.forEach { (label, _) ->
+                    Text(
+                        text = "$label:",
+                        style = lineStyle,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                rows.forEach { (_, parts) ->
+                    Text(
+                        text = parts?.whole ?: unavailable,
+                        style = lineStyle,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.Start) {
+                rows.forEach { (_, parts) ->
+                    Text(
+                        text = parts?.fraction.orEmpty(),
+                        style = lineStyle,
+                        textAlign = TextAlign.Start,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
     }
-}
-
-@Composable
-private fun EnergySummaryLine(
-    label: String,
-    value: String,
-) {
-    Text(
-        text = stringResource(R.string.dashboard_energy_line, label, value),
-        style = MaterialTheme.typography.bodyLarge,
-    )
 }
 
 @Composable

@@ -130,7 +130,6 @@ class ForegroundLiveCoordinator(
         if (activeSiteId == siteId && sessionJob?.isActive == true) return@withLock
         stopSessionLocked(stopMonitor = false)
         activeSiteId = siteId
-        ensureMonitorLocked()
         startSessionLocked(siteId)
     }
 
@@ -144,7 +143,6 @@ class ForegroundLiveCoordinator(
     suspend fun onTokenChanged() = controlMutex.withLock {
         val siteId = activeSiteId ?: return@withLock
         stopSessionLocked(stopMonitor = false)
-        ensureMonitorLocked()
         startSessionLocked(siteId)
     }
 
@@ -187,7 +185,6 @@ class ForegroundLiveCoordinator(
                 }
                 if (sessionJob?.isActive != true) return@withLock
                 stopSessionLocked(stopMonitor = false)
-                ensureMonitorLocked()
                 startSessionLocked(siteId)
             }
         }
@@ -281,26 +278,13 @@ class ForegroundLiveCoordinator(
                     resolution.connection
                 }
                 is VrmLiveConnectionResolution.Failure -> {
-                    val error = resolution.error
-                    if (error.isAuthFailure()) {
-                        failNonRetryable(
-                            siteId,
-                            LiveConnectionStatus.AUTH_FAILED,
-                            error,
-                            sessionGeneration,
-                        )
-                        return
-                    }
-                    if (error == LiveConnectionError.CONFIGURATION) {
-                        failNonRetryable(
-                            siteId,
-                            LiveConnectionStatus.UNAVAILABLE,
-                            error,
-                            sessionGeneration,
-                        )
-                        return
-                    }
-                    attempt = scheduleRetry(siteId, error, attempt, sessionGeneration)
+                    attempt = handleSessionError(
+                        siteId = siteId,
+                        error = resolution.error,
+                        attempt = attempt,
+                        sessionGeneration = sessionGeneration,
+                        disconnectFirst = false,
+                    ) ?: return
                     continue
                 }
             }
@@ -359,28 +343,12 @@ class ForegroundLiveCoordinator(
                 return
             }
             if (connectResult is VrmMqttTransportResult.Failure) {
-                val error = connectResult.error.toLiveConnectionError()
-                runCatching { transport.disconnect() }
-                if (generation != sessionGeneration) return
-                if (error.isAuthFailure()) {
-                    failNonRetryable(
-                        siteId,
-                        LiveConnectionStatus.AUTH_FAILED,
-                        error,
-                        sessionGeneration,
-                    )
-                    return
-                }
-                if (error == LiveConnectionError.CONFIGURATION) {
-                    failNonRetryable(
-                        siteId,
-                        LiveConnectionStatus.UNAVAILABLE,
-                        error,
-                        sessionGeneration,
-                    )
-                    return
-                }
-                attempt = scheduleRetry(siteId, error, attempt, sessionGeneration)
+                attempt = handleSessionError(
+                    siteId = siteId,
+                    error = connectResult.error.toLiveConnectionError(),
+                    attempt = attempt,
+                    sessionGeneration = sessionGeneration,
+                ) ?: return
                 continue
             }
 
@@ -408,19 +376,13 @@ class ForegroundLiveCoordinator(
                 return
             }
             if (subscribeResult is VrmMqttTransportResult.Failure) {
-                val error = subscribeResult.error.toLiveConnectionError()
-                runCatching { transport.disconnect() }
-                if (generation != sessionGeneration) return
-                if (error.isAuthFailure()) {
-                    failNonRetryable(
-                        siteId,
-                        LiveConnectionStatus.AUTH_FAILED,
-                        error,
-                        sessionGeneration,
-                    )
-                    return
-                }
-                attempt = scheduleRetry(siteId, error, attempt, sessionGeneration)
+                attempt = handleSessionError(
+                    siteId = siteId,
+                    error = subscribeResult.error.toLiveConnectionError(),
+                    attempt = attempt,
+                    sessionGeneration = sessionGeneration,
+                    failOnConfiguration = false,
+                ) ?: return
                 continue
             }
 
@@ -445,27 +407,12 @@ class ForegroundLiveCoordinator(
             )
             if (generation != sessionGeneration) return
             if (initialKeepAliveError != null) {
-                runCatching { transport.disconnect() }
-                if (generation != sessionGeneration) return
-                if (initialKeepAliveError.isAuthFailure()) {
-                    failNonRetryable(
-                        siteId,
-                        LiveConnectionStatus.AUTH_FAILED,
-                        initialKeepAliveError,
-                        sessionGeneration,
-                    )
-                    return
-                }
-                if (initialKeepAliveError == LiveConnectionError.CONFIGURATION) {
-                    failNonRetryable(
-                        siteId,
-                        LiveConnectionStatus.UNAVAILABLE,
-                        initialKeepAliveError,
-                        sessionGeneration,
-                    )
-                    return
-                }
-                attempt = scheduleRetry(siteId, initialKeepAliveError, attempt, sessionGeneration)
+                attempt = handleSessionError(
+                    siteId = siteId,
+                    error = initialKeepAliveError,
+                    attempt = attempt,
+                    sessionGeneration = sessionGeneration,
+                ) ?: return
                 continue
             }
 
@@ -539,6 +486,41 @@ class ForegroundLiveCoordinator(
         throw e
     } catch (e: Exception) {
         VrmLiveConnectionResolution.Failure(LiveConnectionError.UNKNOWN)
+    }
+
+    private suspend fun handleSessionError(
+        siteId: Long,
+        error: LiveConnectionError,
+        attempt: Int,
+        sessionGeneration: Long,
+        disconnectFirst: Boolean = true,
+        failOnConfiguration: Boolean = true,
+    ): Int? {
+        if (disconnectFirst) {
+            runCatching { transport.disconnect() }
+        }
+        if (generation != sessionGeneration) return null
+        return when {
+            error.isAuthFailure() -> {
+                failNonRetryable(
+                    siteId,
+                    LiveConnectionStatus.AUTH_FAILED,
+                    error,
+                    sessionGeneration,
+                )
+                null
+            }
+            failOnConfiguration && error == LiveConnectionError.CONFIGURATION -> {
+                failNonRetryable(
+                    siteId,
+                    LiveConnectionStatus.UNAVAILABLE,
+                    error,
+                    sessionGeneration,
+                )
+                null
+            }
+            else -> scheduleRetry(siteId, error, attempt, sessionGeneration)
+        }
     }
 
     private suspend fun scheduleRetry(

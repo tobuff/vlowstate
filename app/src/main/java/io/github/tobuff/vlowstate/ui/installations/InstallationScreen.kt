@@ -38,6 +38,7 @@ import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
 import io.github.tobuff.vlowstate.data.installations.InstallationLoadError
 import io.github.tobuff.vlowstate.data.installations.InstallationsLoadResult
 import io.github.tobuff.vlowstate.domain.model.Installation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private sealed interface InstallationUiState {
@@ -76,6 +77,8 @@ fun InstallationApp(
                         InstallationUiState.Error(result.error)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 state = InstallationUiState.Error(InstallationLoadError.INVALID_RESPONSE)
             } finally {
@@ -97,6 +100,8 @@ fun InstallationApp(
                 } else {
                     selectionError = true
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 selectionError = true
             } finally {

@@ -79,5 +79,4 @@
     <string name="dashboard_energy_solar">Solarertrag</string>
     <string name="dashboard_energy_grid">Netz</string>
     <string name="dashboard_energy_consumption">Verbrauch</string>
-    <string name="dashboard_energy_line">%1$s: %2$s</string>
 </resources>

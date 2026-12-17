@@ -40,6 +40,7 @@ import io.github.tobuff.vlowstate.data.token.TokenPresence
 import io.github.tobuff.vlowstate.data.token.TokenRejection
 import io.github.tobuff.vlowstate.data.token.TokenSetupCoordinator
 import io.github.tobuff.vlowstate.data.token.TokenSubmitResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private enum class TokenScreen {
@@ -116,6 +117,8 @@ fun TokenSetupApp(
                         messageIsError = true
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 messageRes = R.string.token_error_unexpected
                 messageIsError = true
@@ -145,6 +148,8 @@ fun TokenSetupApp(
                     messageRes = R.string.token_error_delete
                     messageIsError = true
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 messageRes = R.string.token_error_delete
                 messageIsError = true

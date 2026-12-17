@@ -52,6 +52,8 @@ class TokenSetupCoordinator(
                 is VrmApiResult.Success -> null
                 is VrmApiResult.Failure -> result.error
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return TokenSubmitResult.Rejected(TokenRejection.INVALID_RESPONSE)
         }

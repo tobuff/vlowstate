@@ -19,7 +19,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 sealed interface VrmApiResult<out T> {
@@ -123,60 +122,13 @@ class VrmApiClient(
     }
 
     suspend fun getCurrentUser(): VrmApiResult<VrmUser> = withContext(Dispatchers.IO) {
-        val bodyResult = executeGet("users/me")
-        val body = when (bodyResult) {
-            is RawResult.Success -> bodyResult.body
-            is RawResult.Failure -> return@withContext VrmApiResult.Failure(bodyResult.error)
-        }
-        try {
-            val response = json.decodeFromString<VrmMeResponse>(body)
-            val user = response.user
-            if (response.success && user != null) {
-                VrmApiResult.Success(user)
-            } else {
-                val message = sanitize(
-                    extractErrorMessage(response.errors) ?: response.errorCode,
-                )
-                VrmApiResult.Failure(
-                    VrmApiError.InvalidResponse(message ?: "Unerwartete Antwort von /users/me"),
-                )
-            }
-        } catch (e: SerializationException) {
-            VrmApiResult.Failure(
-                VrmApiError.InvalidResponse(
-                    sanitize(e.message) ?: "Antwort konnte nicht gelesen werden",
-                ),
-            )
-        }
+        fetch("users/me", ::parseCurrentUser)
     }
 
-    suspend fun getInstallations(userId: Long): VrmApiResult<List<VrmInstallation>> = withContext(Dispatchers.IO) {
-        val bodyResult = executeGet("users/$userId/installations?extended=1")
-        val body = when (bodyResult) {
-            is RawResult.Success -> bodyResult.body
-            is RawResult.Failure -> return@withContext VrmApiResult.Failure(bodyResult.error)
+    suspend fun getInstallations(userId: Long): VrmApiResult<List<VrmInstallation>> =
+        withContext(Dispatchers.IO) {
+            fetch("users/$userId/installations?extended=1", ::parseInstallations)
         }
-        try {
-            val response = json.decodeFromString<VrmInstallationsResponse>(body)
-            val records = response.records
-            if (response.success && records != null) {
-                VrmApiResult.Success(records)
-            } else {
-                val message = sanitize(
-                    extractErrorMessage(response.errors) ?: response.errorCode,
-                )
-                VrmApiResult.Failure(
-                    VrmApiError.InvalidResponse(message ?: "Unerwartete Antwort der Anlagenliste"),
-                )
-            }
-        } catch (e: SerializationException) {
-            VrmApiResult.Failure(
-                VrmApiError.InvalidResponse(
-                    sanitize(e.message) ?: "Antwort konnte nicht gelesen werden",
-                ),
-            )
-        }
-    }
 
     suspend fun getStats(
         idSite: Long,
@@ -194,17 +146,60 @@ class VrmApiClient(
         val path = "installations/$idSite/stats" +
             "?start=$startSeconds&end=$endSeconds" +
             "&type=${type.apiValue}&interval=15mins"
-        val bodyResult = executeGet(path)
-        val body = when (bodyResult) {
-            is RawResult.Success -> bodyResult.body
-            is RawResult.Failure -> return@withContext VrmApiResult.Failure(bodyResult.error)
+        fetch(path) { body ->
+            when (val translated = VrmStatsTranslator.translate(body)) {
+                is StatsTranslationResult.Success -> VrmApiResult.Success(translated.snapshot)
+                is StatsTranslationResult.Failure -> VrmApiResult.Failure(
+                    VrmApiError.InvalidResponse("Stats-Antwort konnte nicht verarbeitet werden"),
+                )
+            }
         }
-        when (val translated = VrmStatsTranslator.translate(body)) {
-            is StatsTranslationResult.Success -> VrmApiResult.Success(translated.snapshot)
-            is StatsTranslationResult.Failure -> VrmApiResult.Failure(
-                VrmApiError.InvalidResponse("Stats-Antwort konnte nicht verarbeitet werden"),
+    }
+
+    private suspend fun <T> fetch(
+        path: String,
+        parse: (String) -> VrmApiResult<T>,
+    ): VrmApiResult<T> = when (val bodyResult = executeGet(path)) {
+        is RawResult.Success -> parse(bodyResult.body)
+        is RawResult.Failure -> VrmApiResult.Failure(bodyResult.error)
+    }
+
+    private fun parseCurrentUser(body: String): VrmApiResult<VrmUser> = try {
+        val response = json.decodeFromString<VrmMeResponse>(body)
+        val user = response.user
+        if (response.success && user != null) {
+            VrmApiResult.Success(user)
+        } else {
+            val message = sanitize(extractErrorMessage(response.errors) ?: response.errorCode)
+            VrmApiResult.Failure(
+                VrmApiError.InvalidResponse(message ?: "Unerwartete Antwort von /users/me"),
             )
         }
+    } catch (e: SerializationException) {
+        VrmApiResult.Failure(
+            VrmApiError.InvalidResponse(
+                sanitize(e.message) ?: "Antwort konnte nicht gelesen werden",
+            ),
+        )
+    }
+
+    private fun parseInstallations(body: String): VrmApiResult<List<VrmInstallation>> = try {
+        val response = json.decodeFromString<VrmInstallationsResponse>(body)
+        val records = response.records
+        if (response.success && records != null) {
+            VrmApiResult.Success(records)
+        } else {
+            val message = sanitize(extractErrorMessage(response.errors) ?: response.errorCode)
+            VrmApiResult.Failure(
+                VrmApiError.InvalidResponse(message ?: "Unerwartete Antwort der Anlagenliste"),
+            )
+        }
+    } catch (e: SerializationException) {
+        VrmApiResult.Failure(
+            VrmApiError.InvalidResponse(
+                sanitize(e.message) ?: "Antwort konnte nicht gelesen werden",
+            ),
+        )
     }
 
     private suspend fun executeGet(path: String): RawResult {
@@ -214,8 +209,6 @@ class VrmApiClient(
         while (true) {
             val outcome = try {
                 executeOnce(url)
-            } catch (e: SocketTimeoutException) {
-                AttemptOutcome.Retryable(VrmApiError.Timeout, delayMillis = null)
             } catch (e: InterruptedIOException) {
                 AttemptOutcome.Retryable(VrmApiError.Timeout, delayMillis = null)
             } catch (e: IOException) {
@@ -262,16 +255,22 @@ class VrmApiClient(
             }
 
             val parsed = parseError(body)
+            val isRateLimited = response.code == 429
+            val retryAfterSeconds = if (isRateLimited) {
+                parseRetryAfter(response.header("Retry-After"))
+            } else {
+                null
+            }
             val error: VrmApiError = when (response.code) {
                 401 -> VrmApiError.Unauthorized(parsed.errorCode, parsed.message)
                 403 -> VrmApiError.Forbidden(parsed.errorCode, parsed.message)
-                429 -> VrmApiError.RateLimited(parseRetryAfter(response.header("Retry-After")))
+                429 -> VrmApiError.RateLimited(retryAfterSeconds)
                 in 500..599 -> VrmApiError.ServerError(response.code)
                 else -> VrmApiError.HttpError(response.code, parsed.errorCode, parsed.message)
             }
-            val retryable = response.code == 429 || response.code in 500..599
-            val retryAfterMillis = if (response.code == 429) {
-                (error as VrmApiError.RateLimited).retryAfterSeconds
+            val retryable = isRateLimited || response.code in 500..599
+            val retryAfterMillis = if (isRateLimited) {
+                retryAfterSeconds
                     ?.coerceAtMost(VrmApiConfig.MAX_RETRY_AFTER_SECONDS)
                     ?.times(1000L)
             } else {

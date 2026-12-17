@@ -97,7 +97,6 @@ class VrmNotificationTranslator(
         if (payload.isBlank()) {
             return unavailableUpdate(
                 dataPoint,
-                unit,
                 topic,
                 receivedAt,
                 consumptionPhase,
@@ -115,7 +114,6 @@ class VrmNotificationTranslator(
         if (element is JsonNull) {
             return unavailableUpdate(
                 dataPoint,
-                unit,
                 topic,
                 receivedAt,
                 consumptionPhase,
@@ -131,7 +129,6 @@ class VrmNotificationTranslator(
         if (valueElement == null || valueElement is JsonNull) {
             return unavailableUpdate(
                 dataPoint,
-                unit,
                 topic,
                 receivedAt,
                 consumptionPhase,
@@ -159,7 +156,6 @@ class VrmNotificationTranslator(
 
     private fun unavailableUpdate(
         dataPoint: DataPoint,
-        unit: MeasurementUnit,
         topic: String,
         receivedAt: Timestamp,
         consumptionPhase: String?,
@@ -167,7 +163,7 @@ class VrmNotificationTranslator(
         LiveMeasurementUpdate(
             dataPoint = dataPoint,
             value = null,
-            unit = unit,
+            unit = dataPoint.unit,
             status = DataStatus.UNAVAILABLE,
             topic = topic,
             receivedAt = receivedAt,

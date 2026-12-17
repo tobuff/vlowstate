@@ -309,41 +309,42 @@ class MeasurementRepository(
         val lockedSource = layers.mqttSources[point]
         if (lockedSource != null && lockedSource != update.topic) return false
 
-        if (status == DataStatus.CURRENT) {
-            if (rest != null && isUsable(rest.status)) {
-                val restReceived = rest.receivedAt?.epochMillis ?: layers.fetchedAt.epochMillis
-                if (restReceived > receivedAt.epochMillis) return false
-            }
-            layers.mqttSeries[point] = MeasurementSeries(
-                dataPoint = point,
-                sourceCode = update.topic,
-                unit = point.unit,
-                kind = MeasurementKind.CURRENT,
-                status = DataStatus.CURRENT,
-                points = emptyList(),
-                windowSeconds = null,
-                source = MeasurementSource.VRM_MQTT,
-                receivedAt = receivedAt,
-                latestValue = value!!,
-            )
-            layers.mqttSources[point] = update.topic
-            return true
+        val isCurrent = status == DataStatus.CURRENT
+        if (isCurrent && rest != null && isUsable(rest.status)) {
+            val restReceived = rest.receivedAt?.epochMillis ?: layers.fetchedAt.epochMillis
+            if (restReceived > receivedAt.epochMillis) return false
         }
-
-        layers.mqttSeries[point] = MeasurementSeries(
+        layers.mqttSeries[point] = mqttSeries(
             dataPoint = point,
             sourceCode = update.topic,
-            unit = point.unit,
-            kind = MeasurementKind.CURRENT,
-            status = DataStatus.UNAVAILABLE,
-            points = emptyList(),
-            windowSeconds = null,
-            source = MeasurementSource.VRM_MQTT,
+            status = status,
             receivedAt = receivedAt,
-            latestValue = null,
+            latestValue = if (isCurrent) value else null,
         )
+        if (isCurrent) {
+            layers.mqttSources[point] = update.topic
+        }
         return true
     }
+
+    private fun mqttSeries(
+        dataPoint: DataPoint,
+        sourceCode: String,
+        status: DataStatus,
+        receivedAt: Timestamp?,
+        latestValue: Double?,
+    ): MeasurementSeries = MeasurementSeries(
+        dataPoint = dataPoint,
+        sourceCode = sourceCode,
+        unit = dataPoint.unit,
+        kind = MeasurementKind.CURRENT,
+        status = status,
+        points = emptyList(),
+        windowSeconds = null,
+        source = MeasurementSource.VRM_MQTT,
+        receivedAt = receivedAt,
+        latestValue = latestValue,
+    )
 
     private fun isValidLiveUpdate(update: LiveMeasurementUpdate): Boolean {
         if (update.topic.isBlank()) return false
@@ -371,15 +372,10 @@ class MeasurementRepository(
         val existingReceived = existing?.receivedAt?.epochMillis
         if (existingReceived != null && existingReceived > receivedAt.epochMillis) return false
 
-        val phaseSeries = MeasurementSeries(
+        val phaseSeries = mqttSeries(
             dataPoint = DataPoint.CONSUMPTION,
             sourceCode = update.topic,
-            unit = DataPoint.CONSUMPTION.unit,
-            kind = MeasurementKind.CURRENT,
             status = status,
-            points = emptyList(),
-            windowSeconds = null,
-            source = MeasurementSource.VRM_MQTT,
             receivedAt = receivedAt,
             latestValue = if (status == DataStatus.CURRENT) update.value else null,
         )
@@ -411,33 +407,14 @@ class MeasurementRepository(
         val sourceCode = phases
             .mapNotNull { it.value.sourceCode }
             .joinToString(",")
-        val total = if (allCurrent && latestReceivedAt != null) {
-            MeasurementSeries(
-                dataPoint = DataPoint.CONSUMPTION,
-                sourceCode = sourceCode,
-                unit = DataPoint.CONSUMPTION.unit,
-                kind = MeasurementKind.CURRENT,
-                status = DataStatus.CURRENT,
-                points = emptyList(),
-                windowSeconds = null,
-                source = MeasurementSource.VRM_MQTT,
-                receivedAt = latestReceivedAt,
-                latestValue = phases.sumOf { it.value.latestValue!! },
-            )
-        } else {
-            MeasurementSeries(
-                dataPoint = DataPoint.CONSUMPTION,
-                sourceCode = sourceCode,
-                unit = DataPoint.CONSUMPTION.unit,
-                kind = MeasurementKind.CURRENT,
-                status = DataStatus.UNAVAILABLE,
-                points = emptyList(),
-                windowSeconds = null,
-                source = MeasurementSource.VRM_MQTT,
-                receivedAt = latestReceivedAt,
-                latestValue = null,
-            )
-        }
+        val hasValue = allCurrent && latestReceivedAt != null
+        val total = mqttSeries(
+            dataPoint = DataPoint.CONSUMPTION,
+            sourceCode = sourceCode,
+            status = if (hasValue) DataStatus.CURRENT else DataStatus.UNAVAILABLE,
+            receivedAt = latestReceivedAt,
+            latestValue = if (hasValue) phases.sumOf { it.value.latestValue!! } else null,
+        )
 
         val suppressedByRest = if (restCutoffMillis != null) {
             latestReceivedAt == null || latestReceivedAt.epochMillis <= restCutoffMillis
@@ -588,42 +565,35 @@ class MeasurementRepository(
     private suspend fun restoreCachedIfNeeded(siteId: Long) {
         if (_state.value.current?.siteId == siteId) return
         if (cacheStorage === NoOpMeasurementCacheStorage) {
-            synchronized(layersLock) {
-                if (_state.value.current?.siteId == siteId) return@synchronized
-                layers = null
-                _state.update { state ->
-                    if (state.current?.siteId == siteId) {
-                        state
-                    } else {
-                        state.copy(current = null, lastUpdatedAt = null)
-                    }
-                }
-            }
+            clearRestoredState(siteId)
             return
         }
         val cached = readCached(siteId)
         synchronized(layersLock) {
             if (_state.value.current?.siteId == siteId) return@synchronized
-            if (cached != null) {
-                layers = layersFromSnapshot(cached)
-                _state.update { state ->
-                    if (state.current?.siteId == siteId) {
-                        state
-                    } else {
-                        state.copy(
-                            current = cached,
-                            lastUpdatedAt = latestActivityAt(cached),
-                        )
-                    }
+            layers = cached?.let(::layersFromSnapshot)
+            _state.update { state ->
+                if (state.current?.siteId == siteId) {
+                    state
+                } else {
+                    state.copy(
+                        current = cached,
+                        lastUpdatedAt = cached?.let(::latestActivityAt),
+                    )
                 }
-            } else {
-                layers = null
-                _state.update { state ->
-                    if (state.current?.siteId == siteId) {
-                        state
-                    } else {
-                        state.copy(current = null, lastUpdatedAt = null)
-                    }
+            }
+        }
+    }
+
+    private fun clearRestoredState(siteId: Long) {
+        synchronized(layersLock) {
+            if (_state.value.current?.siteId == siteId) return
+            layers = null
+            _state.update { state ->
+                if (state.current?.siteId == siteId) {
+                    state
+                } else {
+                    state.copy(current = null, lastUpdatedAt = null)
                 }
             }
         }
@@ -708,19 +678,11 @@ class MeasurementRepository(
 
             val nowMillis = clock()
             val fetchedAt = Timestamp.fromMillis(nowMillis)
-            val snapshot = VrmLiveMeasurementsTranslator.translate(installation)
-                .let { translated ->
-                    translated.copy(
-                        series = translated.series.mapValues { (_, series) ->
-                            series.copy(
-                                source = MeasurementSource.VRM_REST_LIVE,
-                                receivedAt = fetchedAt,
-                                latestValue = null,
-                            )
-                        },
-                    )
-                }
-                .withFreshness(nowMillis, freshnessMaxAgeMillis)
+            val snapshot = normalizeRestSnapshot(
+                snapshot = VrmLiveMeasurementsTranslator.translate(installation),
+                fetchedAt = fetchedAt,
+                nowMillis = nowMillis,
+            )
             MeasurementLoadResult.Success(
                 SiteMeasurements(
                     siteId = siteId,
@@ -730,6 +692,20 @@ class MeasurementRepository(
                 ),
             )
         }
+
+    private fun normalizeRestSnapshot(
+        snapshot: MeasurementSnapshot,
+        fetchedAt: Timestamp,
+        nowMillis: Long,
+    ): MeasurementSnapshot = snapshot.copy(
+        series = snapshot.series.mapValues { (_, series) ->
+            series.copy(
+                source = MeasurementSource.VRM_REST_LIVE,
+                receivedAt = fetchedAt,
+                latestValue = null,
+            )
+        },
+    ).withFreshness(nowMillis, freshnessMaxAgeMillis)
 
     private suspend fun loadInstallation(
         client: VrmApiClient,

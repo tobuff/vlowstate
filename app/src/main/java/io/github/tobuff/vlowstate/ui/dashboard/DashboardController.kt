@@ -66,11 +66,9 @@ fun mapLiveConnectionState(state: LiveConnectionState): DashboardConnectionUi = 
         status = DashboardConnectionStatus.RECONNECTING,
         error = state.error,
     )
-    LiveConnectionStatus.AUTH_FAILED -> DashboardConnectionUi(
-        status = DashboardConnectionStatus.OFFLINE,
-        error = state.error,
-    )
-    LiveConnectionStatus.UNAVAILABLE -> DashboardConnectionUi(
+    LiveConnectionStatus.AUTH_FAILED,
+    LiveConnectionStatus.UNAVAILABLE,
+    -> DashboardConnectionUi(
         status = DashboardConnectionStatus.OFFLINE,
         error = state.error,
     )
@@ -120,11 +118,8 @@ class DashboardController(
 ) {
     private val siteMetadata = MutableStateFlow(SiteMetadata(siteId = selectedSiteId()))
     private val energyRange = MutableStateFlow(
-        try {
-            energyRangeStorage?.read()
-        } catch (e: Exception) {
-            null
-        } ?: EnergySummaryRange.SINCE_MIDNIGHT,
+        runCatching { energyRangeStorage?.read() }.getOrNull()
+            ?: EnergySummaryRange.SINCE_MIDNIGHT,
     )
     private val energySummary = MutableStateFlow<EnergySummary?>(null)
     private val syncMutex = Mutex()
@@ -196,21 +191,10 @@ class DashboardController(
         scope.launch {
             syncMutex.withLock {
                 activeSiteId = null
-                nameJob?.cancel()
-                nameJob = null
-                snapshotJob?.cancel()
-                snapshotJob = null
-                energyJob?.cancel()
-                energyJob = null
+                cancelSiteJobsLocked()
                 energySummarySiteId = null
                 energySummary.value = null
-                try {
-                    liveSession?.stop()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Ein Stoppfehler darf die UI nicht blockieren.
-                }
+                stopLiveSession()
                 siteMetadata.value = SiteMetadata(siteId = selectedSiteId())
             }
             requestSync()
@@ -220,13 +204,8 @@ class DashboardController(
     /** Manueller REST-Refresh; ersetzt das frühere periodische Polling. */
     fun refresh() {
         scope.launch {
-            try {
-                repository.refreshSelected()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Fehler werden bereits über den Repository-State angezeigt.
-            }
+            // Fehler werden bereits über den Repository-State angezeigt.
+            safely { repository.refreshSelected() }
             syncMutex.withLock {
                 val site = activeSiteId
                 if (site != null && foreground && dashboardVisible) {
@@ -244,13 +223,8 @@ class DashboardController(
         val next = energyRange.value.toggled()
         energyRange.value = next
         val storage = energyRangeStorage ?: return
-        try {
-            storage.write(next)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Ein Speicherfehler darf die Anzeige nicht blockieren.
-        }
+        // Ein Speicherfehler darf die Anzeige nicht blockieren.
+        runCatching { storage.write(next) }
     }
 
     private fun requestSync() {
@@ -265,63 +239,31 @@ class DashboardController(
                 if (target == previousTarget) return@withLock
 
                 activeSiteId = target
-                nameJob?.cancel()
-                nameJob = null
-                val previousSnapshot = snapshotJob
-                previousSnapshot?.cancel()
-                snapshotJob = null
-                energyJob?.cancel()
-                energyJob = null
+                val previousSnapshot = cancelSiteJobsLocked()
 
                 if (target == null) {
-                    try {
-                        liveSession?.stop()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // Ein Stoppfehler darf die UI nicht blockieren.
-                    }
+                    stopLiveSession()
                     siteMetadata.value = SiteMetadata()
                     return@withLock
                 }
 
                 if (previousTarget != null) {
-                    try {
-                        liveSession?.stop()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // Ein Stoppfehler darf die UI nicht blockieren.
-                    }
+                    stopLiveSession()
                 }
 
                 siteMetadata.value = SiteMetadata(siteId = target, siteName = null)
-                try {
-                    liveSession?.start(target)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Sitzungsfehler werden über den LiveConnectionState angezeigt.
-                }
+                // Sitzungsfehler werden über den LiveConnectionState angezeigt.
+                safely { liveSession?.start(target) }
 
                 snapshotJob = scope.launch {
                     previousSnapshot?.join()
                     if (activeSiteId != target) return@launch
-                    try {
-                        repository.refresh(target)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // Fehler werden über den Repository-State angezeigt.
-                    }
+                    // Fehler werden über den Repository-State angezeigt.
+                    safely { repository.refresh(target) }
                 }
                 nameJob = scope.launch {
-                    val name = try {
+                    val name = safely {
                         resolveSiteName(target)?.takeIf { it.isNotBlank() }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        null
                     }
                     if (activeSiteId == target) {
                         siteMetadata.update { metadata ->
@@ -347,25 +289,39 @@ class DashboardController(
             energySummary.value = null
         }
         energyJob = scope.launch {
-            val zoneId = try {
+            val zoneId = safely {
                 resolveSiteTimeZone(siteId)
                     ?.takeIf { it.isNotBlank() }
                     ?.let { zone -> runCatching { ZoneId.of(zone) }.getOrNull() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
             } ?: ZoneId.systemDefault()
-            val summary = try {
-                source.load(siteId, zoneId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
+            val summary = safely { source.load(siteId, zoneId) }
             if (activeSiteId == siteId) {
                 energySummary.value = summary
             }
         }
+    }
+
+    private suspend fun stopLiveSession() {
+        // Ein Stoppfehler darf die UI nicht blockieren.
+        safely { liveSession?.stop() }
+    }
+
+    private fun cancelSiteJobsLocked(): Job? {
+        nameJob?.cancel()
+        nameJob = null
+        val previousSnapshot = snapshotJob
+        previousSnapshot?.cancel()
+        snapshotJob = null
+        energyJob?.cancel()
+        energyJob = null
+        return previousSnapshot
+    }
+
+    private suspend fun <T> safely(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 }

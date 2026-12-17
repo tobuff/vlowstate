@@ -73,11 +73,9 @@ object VrmLiveMeasurementsTranslator {
             val timestampSeconds = entry.parseTimestampSeconds()
                 ?: installation.lastTimestamp?.takeIf { it > 0L }
                 ?: return invalidSeries(point, code)
-            return MeasurementSeries(
-                dataPoint = point,
+            return series(
+                point = point,
                 sourceCode = code,
-                unit = point.unit,
-                kind = MeasurementKind.CURRENT,
                 status = DataStatus.CURRENT,
                 points = listOf(
                     MeasurementPoint(
@@ -85,30 +83,32 @@ object VrmLiveMeasurementsTranslator {
                         mean = value,
                     ),
                 ),
-                windowSeconds = null,
             )
         }
-        return MeasurementSeries(
-            dataPoint = point,
+        return series(
+            point = point,
             sourceCode = firstPresentCode,
-            unit = point.unit,
-            kind = MeasurementKind.CURRENT,
             status = DataStatus.UNAVAILABLE,
-            points = emptyList(),
-            windowSeconds = null,
         )
     }
 
+    private fun series(
+        point: DataPoint,
+        sourceCode: String?,
+        status: DataStatus,
+        points: List<MeasurementPoint> = emptyList(),
+    ): MeasurementSeries = MeasurementSeries(
+        dataPoint = point,
+        sourceCode = sourceCode,
+        unit = point.unit,
+        kind = MeasurementKind.CURRENT,
+        status = status,
+        points = points,
+        windowSeconds = null,
+    )
+
     private fun invalidSeries(point: DataPoint, sourceCode: String): MeasurementSeries =
-        MeasurementSeries(
-            dataPoint = point,
-            sourceCode = sourceCode,
-            unit = point.unit,
-            kind = MeasurementKind.CURRENT,
-            status = DataStatus.INVALID,
-            points = emptyList(),
-            windowSeconds = null,
-        )
+        series(point = point, sourceCode = sourceCode, status = DataStatus.INVALID)
 
     private fun JsonElement?.isUnavailable(): Boolean {
         if (this == null || this is JsonNull) return true

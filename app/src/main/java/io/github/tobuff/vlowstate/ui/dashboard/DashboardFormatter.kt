@@ -32,6 +32,13 @@ enum class DashboardDisplayStatus {
     UNAVAILABLE,
 }
 
+/** Aufgeteilte kWh-Anzeige, damit ganze Zahl und Nachkommateil getrennt
+ * ausgerichtet werden können (Kommas bündig untereinander). */
+data class EnergyKwhParts(
+    val whole: String,
+    val fraction: String,
+)
+
 /**
  * Reine Formatierungslogik des Dashboards, damit Einheiten, Vorzeichen und
  * Status unabhängig von der Compose-Oberfläche getestet werden können.
@@ -51,9 +58,8 @@ object DashboardFormatter {
      * der Wert nicht verfügbar/unbekannt/ungültig ist.
      */
     fun formatValue(measurement: Measurement, locale: Locale = Locale.getDefault()): String? {
-        val valid = measurement.status == DataStatus.CURRENT || measurement.status == DataStatus.STALE
-        val value = measurement.value
-        if (!valid || value == null) return null
+        if (!measurement.status.isUsable()) return null
+        val value = measurement.value ?: return null
         val pattern = when (measurement.dataPoint) {
             DataPoint.BATTERY_SOC,
             DataPoint.BATTERY_POWER,
@@ -70,9 +76,7 @@ object DashboardFormatter {
             DataPoint.CONSUMPTION_ENERGY,
             -> "#,##0.00"
         }
-        val format = DecimalFormat(pattern, DecimalFormatSymbols(locale))
-        format.isGroupingUsed = true
-        return "${format.format(value)} ${measurement.unit.symbol}"
+        return "${decimalFormat(pattern, locale).format(value)} ${measurement.unit.symbol}"
     }
 
     /**
@@ -92,10 +96,10 @@ object DashboardFormatter {
      * nicht gültigem Wert erscheint kein Pfeil.
      */
     fun flowDirection(dataPoint: DataPoint, measurement: Measurement): DashboardFlowDirection {
-        val valid = measurement.status == DataStatus.CURRENT ||
-            measurement.status == DataStatus.STALE
         val value = measurement.value
-        if (!valid || value == null || !value.isFinite()) return DashboardFlowDirection.NONE
+        if (!measurement.status.isUsable() || value == null || !value.isFinite()) {
+            return DashboardFlowDirection.NONE
+        }
         if (abs(value) <= ENERGY_FLOW_ARROW_MIN_WATTS) return DashboardFlowDirection.NONE
         return when (dataPoint) {
             DataPoint.PV_POWER,
@@ -125,11 +129,6 @@ object DashboardFormatter {
     }
 
     /**
-     * Formatiert die optionale Batterietemperatur. Fehlt der Wert oder ist er
-     * nicht verfügbar/ungültig, liefert die Funktion `null`; die Oberfläche
-     * blendet die Temperatur dann vollständig aus.
-     */
-    /**
      * Formatiert eine Energie-Tagessumme in kWh mit zwei Dezimalstellen.
      * Fehlt der Wert, liefert die Funktion `null`; die Oberfläche zeigt dann
      * den Platzhalter statt einer erfundenen `0`.
@@ -137,13 +136,39 @@ object DashboardFormatter {
     fun formatEnergyKwh(
         value: Double?,
         locale: Locale = Locale.getDefault(),
-    ): String? {
-        if (value == null || !value.isFinite()) return null
-        val format = DecimalFormat("#,##0.00", DecimalFormatSymbols(locale))
-        format.isGroupingUsed = true
-        return "${format.format(value)} kWh"
+    ): String? = formatEnergyKwhParts(value, locale)?.let { parts ->
+        parts.whole + parts.fraction
     }
 
+    /**
+     * Zerlegt die kWh-Ausgabe am Dezimaltrennzeichen, damit die Oberfläche
+     * die Kommas der verschiedenen Zeilen bündig ausrichten kann.
+     */
+    fun formatEnergyKwhParts(
+        value: Double?,
+        locale: Locale = Locale.getDefault(),
+    ): EnergyKwhParts? {
+        if (value == null || !value.isFinite()) return null
+        val symbols = DecimalFormatSymbols(locale)
+        val format = DecimalFormat("#,##0.00", symbols).apply { isGroupingUsed = true }
+        val text = format.format(value)
+        val separator = symbols.decimalSeparator
+        val splitIndex = text.indexOf(separator)
+        return if (splitIndex < 0) {
+            EnergyKwhParts(whole = text, fraction = " kWh")
+        } else {
+            EnergyKwhParts(
+                whole = text.substring(0, splitIndex),
+                fraction = text.substring(splitIndex) + " kWh",
+            )
+        }
+    }
+
+    /**
+     * Formatiert die optionale Batterietemperatur. Fehlt der Wert oder ist er
+     * nicht verfügbar/ungültig, liefert die Funktion `null`; die Oberfläche
+     * blendet die Temperatur dann vollständig aus.
+     */
     fun formatBatteryTemperature(
         measurement: Measurement?,
         locale: Locale = Locale.getDefault(),
@@ -160,4 +185,10 @@ object DashboardFormatter {
     fun formatValueTime(epochMillis: Long, zoneId: ZoneId, locale: Locale): String =
         DateTimeFormatter.ofPattern("dd.MM., HH:mm:ss", locale)
             .format(Instant.ofEpochMilli(epochMillis).atZone(zoneId))
+
+    private fun decimalFormat(pattern: String, locale: Locale): DecimalFormat =
+        DecimalFormat(pattern, DecimalFormatSymbols(locale)).apply { isGroupingUsed = true }
+
+    private fun DataStatus.isUsable(): Boolean =
+        this == DataStatus.CURRENT || this == DataStatus.STALE
 }

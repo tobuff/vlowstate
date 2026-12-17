@@ -153,9 +153,6 @@ class PahoVrmMqttTransport(
                 )
             }
             VrmMqttTransportResult.Success
-        } catch (e: MqttException) {
-            closeOnFailure(newClient, myGeneration)
-            VrmMqttTransportResult.Failure(mapError(e))
         } catch (e: Exception) {
             closeOnFailure(newClient, myGeneration)
             VrmMqttTransportResult.Failure(mapError(e))
@@ -179,9 +176,7 @@ class PahoVrmMqttTransport(
                 VrmMqttTransportError.INVALID_CONFIGURATION,
             )
         }
-        val currentClient = synchronized(lock) {
-            if (!connected) null else client
-        } ?: return@withContext VrmMqttTransportResult.Failure(
+        val currentClient = connectedClient() ?: return@withContext VrmMqttTransportResult.Failure(
             VrmMqttTransportError.NOT_CONNECTED,
         )
         try {
@@ -190,8 +185,6 @@ class PahoVrmMqttTransport(
                 IntArray(topicFilters.size) { VrmMqttConfig.MQTT_QOS },
             )
             VrmMqttTransportResult.Success
-        } catch (e: MqttException) {
-            VrmMqttTransportResult.Failure(mapError(e))
         } catch (e: Exception) {
             VrmMqttTransportResult.Failure(mapError(e))
         }
@@ -206,9 +199,7 @@ class PahoVrmMqttTransport(
                 VrmMqttTransportError.INVALID_CONFIGURATION,
             )
         }
-        val currentClient = synchronized(lock) {
-            if (!connected) null else client
-        } ?: return@withContext VrmMqttTransportResult.Failure(
+        val currentClient = connectedClient() ?: return@withContext VrmMqttTransportResult.Failure(
             VrmMqttTransportError.NOT_CONNECTED,
         )
         val topic = VrmMqttConfig.keepAliveTopic(portalId)
@@ -220,11 +211,13 @@ class PahoVrmMqttTransport(
             }
             currentClient.publish(topic, message)
             VrmMqttTransportResult.Success
-        } catch (e: MqttException) {
-            VrmMqttTransportResult.Failure(mapError(e))
         } catch (e: Exception) {
             VrmMqttTransportResult.Failure(mapError(e))
         }
+    }
+
+    private fun connectedClient(): MqttClient? = synchronized(lock) {
+        if (connected) client else null
     }
 
     override suspend fun disconnect() = withContext(ioDispatcher) {
@@ -278,7 +271,6 @@ class PahoVrmMqttTransport(
         if (throwable == null) return VrmMqttTransportError.UNKNOWN
         val causes = generateSequence(throwable) { it.cause }
             .take(16)
-            .toList()
 
         for (cause in causes) {
             if (cause is MqttException) {

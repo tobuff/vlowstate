@@ -210,6 +210,18 @@ class DashboardFormatterTest {
     }
 
     @Test
+    fun formatEnergyKwhParts_splitsAtDecimalSeparatorForColumnAlignment() {
+        val parts = requireNotNull(DashboardFormatter.formatEnergyKwhParts(1234.5, locale))
+        assertEquals("1.234", parts.whole)
+        assertEquals(",50 kWh", parts.fraction)
+        val zero = requireNotNull(DashboardFormatter.formatEnergyKwhParts(0.0, locale))
+        assertEquals("0", zero.whole)
+        assertEquals(",00 kWh", zero.fraction)
+        assertNull(DashboardFormatter.formatEnergyKwhParts(null, locale))
+        assertNull(DashboardFormatter.formatEnergyKwhParts(Double.NaN, locale))
+    }
+
+    @Test
     fun formatValue_realZeroIsValidValueNotUnavailable() {
         assertEquals(
             "0 W",
