@@ -61,6 +61,7 @@ import kotlin.math.sin
 private const val OUTER_TILE_FRACTION = 0.33f
 private const val CENTER_SYMBOL_FRACTION = 0.16f
 private const val ARROW_MARGIN_FRACTION = 0.014f
+private const val ARROW_TIP_INSET_FRACTION = 0.02f
 
 private val PvColor = Color(0xFFE3A23B)
 private val GridColor = Color(0xFF6B7FD7)
@@ -216,7 +217,7 @@ private fun FlowTile(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .offset(y = size * 0.055f),
+                        .offset(y = size * 0.09f),
                 ) {
                     BatteryIcon(
                         filledBars = DashboardFormatter.batteryBars(measurement.value),
@@ -236,7 +237,9 @@ private fun FlowTile(
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.align(Alignment.BottomCenter),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .offset(y = (-size * 0.045f)),
                     )
                 } else if (syncing) {
                     FlowSyncingText(
@@ -429,26 +432,31 @@ private fun DrawScope.drawFlowArrow(
     val length = kotlin.math.sqrt(delta.x * delta.x + delta.y * delta.y)
     if (length <= 0f) return
     val unit = Offset(delta.x / length, delta.y / length)
-    val flankLength = minOf(length * 0.65f, size.width * 0.06f)
+    val tipInset = minOf(size.width * ARROW_TIP_INSET_FRACTION, length * 0.25f)
+    val tip = Offset(
+        end.x - unit.x * tipInset,
+        end.y - unit.y * tipInset,
+    )
+    val flankLength = minOf(length * 0.5f, size.width * 0.05f)
     val halfWidth = flankLength * 0.55f
     val notchDepth = flankLength * 0.42f
     val alpha = (0.45f + 0.55f * pulse).coerceIn(0f, 1f)
     val arrowColor = color.copy(alpha = 0.9f * alpha)
     val normal = Offset(-unit.y, unit.x)
     val leftWing = Offset(
-        end.x - unit.x * flankLength + normal.x * halfWidth,
-        end.y - unit.y * flankLength + normal.y * halfWidth,
+        tip.x - unit.x * flankLength + normal.x * halfWidth,
+        tip.y - unit.y * flankLength + normal.y * halfWidth,
     )
     val rightWing = Offset(
-        end.x - unit.x * flankLength - normal.x * halfWidth,
-        end.y - unit.y * flankLength - normal.y * halfWidth,
+        tip.x - unit.x * flankLength - normal.x * halfWidth,
+        tip.y - unit.y * flankLength - normal.y * halfWidth,
     )
     val notch = Offset(
-        end.x - unit.x * notchDepth,
-        end.y - unit.y * notchDepth,
+        tip.x - unit.x * notchDepth,
+        tip.y - unit.y * notchDepth,
     )
     val chevron = Path().apply {
-        moveTo(end.x, end.y)
+        moveTo(tip.x, tip.y)
         lineTo(leftWing.x, leftWing.y)
         lineTo(notch.x, notch.y)
         lineTo(rightWing.x, rightWing.y)

@@ -285,3 +285,9 @@ Siehe `docs/api-spezifikation.md`, Abschnitt 0: Ausschließlich lesende GET-Aufr
 - **Batterietemperatur:** `DataPoint.BATTERY_TEMPERATURE` (°C) mit lesendem MQTT-Filter `N/<portal-id>/system/0/Dc/Battery/Temperature` (offizieller Venus-/dbus-Pfad, durch den Auftraggeber angefordert). Kein REST-Code bestätigt, daher MQTT-only; keine weiteren Topics, kein `W/`, keine Steuerung, kein Polling. Ein realer Broker-/Anlagentest war mangels Nutzung des Tokens nicht möglich; ohne gültigen Wert bleibt die Anzeige leer.
 - **Anzeige:** Die gesamte Kreis-Anzeige ist um 24 dp nach oben verschoben.
 - **Tests:** `VrmMqttConfigTest`, `VrmNotificationTopicParserTest`, `VrmNotificationTranslatorTest` und `DashboardFormatterTest` decken Filter, Parsing, Übersetzung (inkl. `null`/nicht verfügbar), Celsius-Formatierung und das Ausblenden ab. 226 Tests in 22 Suites, 0 Fehler, 0 übersprungen; `assembleDebug` und `lintDebug` erfolgreich (0 Errors, 10 bekannte Warnungen). Keine visuelle Geräteprüfung möglich, das echte Token und die echte Anlage wurden nicht verwendet.
+
+## Positions-Feinschliff (17. Dezember 2026)
+
+- **Anzeige:** Gesamte Kreis-Anzeige von −24 dp auf −40 dp nach oben verschoben; Batterietemperatur innerhalb des Kreises etwas weiter nach oben, Watt-Zahl der Batterie etwas weiter nach unten.
+- **Pfeile:** Pfeilspitze wird um 2 % der Dashboard-Breite vom Ziel weg nach innen gerückt; Flankenlänge auf 50 % der verfügbaren Strecke (maximal 5 % der Breite) verkürzt, damit die Pfeile kürzer und weniger langgezogen wirken.
+- **Offene Frage kWh-Tages-/24-h-Werte:** Machbarkeit über VRM-REST-`stats` (`type=live_feed`, `interval=15mins`) mit `total_solar_yield`, `grid_history_from` und `total_consumption` in kWh je 15-Minuten-Bucket; keine Umsetzung in dieser Änderung und keine Änderung an MQTT-Logik oder Polling-Regeln (kein 3-Sekunden-Polling).

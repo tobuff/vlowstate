@@ -135,7 +135,7 @@ fun DashboardApp(
                         modifier = Modifier
                             .widthIn(max = 420.dp)
                             .fillMaxWidth()
-                            .offset(y = (-24).dp),
+                            .offset(y = (-40).dp),
                     )
                 } else if (state.isLoading) {
                     Row(
