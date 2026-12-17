@@ -78,6 +78,69 @@ class LiveLayerSecurityTest {
     }
 
     @Test
+    fun mainSourcesContainNoLoggingCalls() {
+        val mainDir = projectDirectory("src/main/java")
+        val files = mainDir.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .toList()
+        assertTrue("Keine Kotlin-Quellen in src/main gefunden", files.isNotEmpty())
+
+        val forbidden = listOf(
+            "android.util.Log",
+            "Log.",
+            "println(",
+            "printStackTrace",
+            "System.out",
+            "System.err",
+            "Timber",
+        )
+        for (file in files) {
+            val source = file.readText()
+            for (needle in forbidden) {
+                assertFalse("${file.name}: $needle", source.contains(needle))
+            }
+        }
+    }
+
+    @Test
+    fun tlsAndLifecycleConfigurationRemainsStrict() {
+        val tls = projectFile("src/main/java/io/github/tobuff/vlowstate/data/live/VrmMqttTls.kt")
+            .readText()
+        assertTrue(tls.contains("TrustManagerFactory"))
+        assertFalse(tls.contains("TrustAllCerts"))
+        assertFalse(tls.contains("X509TrustManager"))
+        assertFalse(tls.contains("HostnameVerifier"))
+
+        val transport = projectFile(
+            "src/main/java/io/github/tobuff/vlowstate/data/live/PahoVrmMqttTransport.kt",
+        ).readText()
+        assertTrue(transport.contains("isHttpsHostnameVerificationEnabled = true"))
+        assertTrue(transport.contains("isAutomaticReconnect = false"))
+        assertTrue(transport.contains("isCleanSession = true"))
+
+        val mqttConfig = projectFile(
+            "src/main/java/io/github/tobuff/vlowstate/data/live/VrmMqttConfig.kt",
+        ).readText()
+        assertTrue(mqttConfig.contains("MQTT_SCHEME: String = \"ssl\""))
+        assertTrue(mqttConfig.contains("MQTT_PORT: Int = 8883"))
+
+        val apiConfig = projectFile(
+            "src/main/java/io/github/tobuff/vlowstate/data/vrm/VrmApiConfig.kt",
+        ).readText()
+        assertTrue(apiConfig.contains("https://vrmapi.victronenergy.com/v2/"))
+    }
+
+    private fun projectFile(relativePath: String): File {
+        val candidates = listOf(
+            File(relativePath),
+            File("app/$relativePath"),
+            File("vlowstate-app/$relativePath"),
+        )
+        return candidates.firstOrNull { it.isFile }
+            ?: error("Datei nicht gefunden: $relativePath (cwd=${File("").absolutePath})")
+    }
+
+    @Test
     fun sensitiveValuesAreRedactedInToString() {
         val email = "person@example.invalid"
         val token = "secret-token-value-12345"

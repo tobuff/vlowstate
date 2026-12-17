@@ -816,6 +816,7 @@ class ForegroundLiveCoordinatorTest {
                 """{"value":300.0}""",
             )
             assertTrue(fixture.batches.isEmpty())
+            awaitCondition { fixture.batchWaits.size == 1 }
             assertEquals(listOf(150L), fixture.batchWaits.toList())
 
             fixture.batchGate!!.complete(Unit)
