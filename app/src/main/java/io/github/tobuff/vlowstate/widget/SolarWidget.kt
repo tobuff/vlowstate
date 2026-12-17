@@ -8,6 +8,7 @@ import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
 import io.github.tobuff.vlowstate.R
+import io.github.tobuff.vlowstate.data.settings.AppLanguageManager
 import io.github.tobuff.vlowstate.domain.model.DataPoint
 import java.time.ZoneId
 import java.util.Locale
@@ -15,14 +16,15 @@ import java.util.Locale
 /** Solar-Widget: 15-Minuten-Mittel der PV-Leistung. */
 class SolarWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val title = context.getString(R.string.widget_solar_title)
+        val localized = AppLanguageManager.localized(context)
+        val title = localized.getString(R.string.widget_solar_title)
         val zoneId = ZoneId.systemDefault()
-        val locale = Locale.getDefault()
+        val locale = localized.resources.configuration.locales[0] ?: Locale.getDefault()
         val text = when (val scene = WidgetSceneLoader.load(context, id)) {
-            WidgetScene.NoSite -> WidgetTextMapper.noSite(context, title)
-            WidgetScene.Waiting -> WidgetTextMapper.waiting(context, title)
+            WidgetScene.NoSite -> WidgetTextMapper.noSite(localized, title)
+            WidgetScene.Waiting -> WidgetTextMapper.waiting(localized, title)
             is WidgetScene.Ready -> WidgetTextMapper.single(
-                context = context,
+                context = localized,
                 title = title,
                 metric = scene.values.solarPower,
                 dataPoint = DataPoint.PV_POWER,

@@ -27,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,6 +57,7 @@ import java.util.Locale
 fun DashboardApp(
     controller: DashboardController,
     onChangeInstallation: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val state by controller.uiState.collectAsState()
 
@@ -111,10 +113,23 @@ fun DashboardApp(
                     )
                 }
             }
-            Text(
-                text = state.siteName ?: stringResource(R.string.dashboard_site_unknown),
-                style = MaterialTheme.typography.titleMedium,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = state.siteName ?: stringResource(R.string.dashboard_site_unknown),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = onOpenSettings,
+                    enabled = !state.isLoading,
+                ) {
+                    Text(stringResource(R.string.settings_title))
+                }
+            }
 
             val error = state.error
             if (error != null) {

@@ -45,6 +45,17 @@ class RegressionGuardsTest {
     }
 
     @Test
+    fun energyTextBlockRefreshIsLimitedToOneMinuteAndNotThreeSeconds() {
+        val source = projectFile(
+            "src/main/java/io/github/tobuff/vlowstate/ui/dashboard/EnergySummaryRefresh.kt",
+        ).readText()
+        assertTrue(source.contains("60_000L"))
+        assertFalse(source.contains("3_000"))
+        assertFalse(source.contains("AUTO_REFRESH"))
+        assertFalse("Kein 3-Sekunden-Intervall", Regex("""\b3_?000(?:L)?\b""").containsMatchIn(source))
+    }
+
+    @Test
     fun statsPathForWidgetsRemainsSeparateFromLiveMqtt() {
         val apiClient = projectFile(
             "src/main/java/io/github/tobuff/vlowstate/data/vrm/VrmApiClient.kt",

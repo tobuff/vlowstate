@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="app_name">Vlowstate</string>
+
+    <string name="token_setup_title">Set up access token</string>
+    <string name="token_setup_intro">Vlowstate uses your personal VRM access token to read data from your installations only. Your VRM password is never requested or stored.</string>
+    <string name="token_instructions_title">Create a token in the VRM portal</string>
+    <string name="token_instruction_1">1. Open the VRM portal and sign in.</string>
+    <string name="token_open_portal">Open VRM portal</string>
+    <string name="token_instruction_2">2. Go to: Preferences → Integrations → Access tokens.</string>
+    <string name="token_instruction_3">3. Create a new access token and copy it immediately. It is shown only once and cannot be retrieved in plain text later.</string>
+    <string name="token_instruction_4">4. Paste the token below and verify it.</string>
+    <string name="token_revoke_hint">If you lose the token or it is compromised, you can revoke it in the VRM portal.</string>
+    <string name="token_independence_hint">Vlowstate is an independent open-source project and not an official Victron app.</string>
+
+    <string name="token_input_label">VRM Access Token</string>
+    <string name="token_input_hint">The token is shown in plain text. Make sure nobody is watching.</string>
+    <string name="token_check_and_save">Verify and save token</string>
+    <string name="token_check_and_replace">Verify and save new token</string>
+    <string name="token_checking">Checking …</string>
+    <string name="token_replace_title">Replace token</string>
+    <string name="token_replace_intro">The existing token is only replaced after the new token has been verified successfully.</string>
+    <string name="token_cancel">Cancel</string>
+    <string name="token_back_to_installations">Back to installations</string>
+
+    <string name="token_manage_title">Token set up</string>
+    <string name="token_manage_text">Your access token is stored encrypted on this device and remains available after an app restart.</string>
+    <string name="token_replace">Replace token</string>
+    <string name="token_delete">Delete token</string>
+    <string name="token_delete_confirm_title">Delete token?</string>
+    <string name="token_delete_confirm_text">The stored access token will be permanently removed from this device. You can set it up again afterwards.</string>
+    <string name="token_delete_confirm_action">Delete</string>
+    <string name="token_loading">Loading …</string>
+    <string name="token_saved">Token verified and saved successfully.</string>
+    <string name="token_deleted">Token was deleted from this device.</string>
+
+    <string name="token_error_empty">Please enter an access token.</string>
+    <string name="token_error_invalid">The token is invalid or expired. Please check the token in the VRM portal.</string>
+    <string name="token_error_forbidden">The token does not have the required permissions. Please check the token in the VRM portal.</string>
+    <string name="token_error_rate_limited">Too many requests to the VRM server. Please wait a moment and try again.</string>
+    <string name="token_error_server">The VRM server is currently unavailable. Please try again later.</string>
+    <string name="token_error_timeout">Timed out while connecting to the VRM server. Please try again.</string>
+    <string name="token_error_offline">No internet connection. Please check your network connection.</string>
+    <string name="token_error_unexpected">The response from the VRM server could not be processed. Please try again.</string>
+    <string name="token_error_storage">The token could not be stored securely. Please try again. No plain text was stored.</string>
+    <string name="token_error_delete">The token could not be deleted. Please try again.</string>
+    <string name="token_error_unreadable">The stored token could not be read. Please set up the token again.</string>
+
+    <string name="installation_title">Installations</string>
+    <string name="installation_intro">Select an installation. The selection is saved as the default installation and remains after a restart. Then tap “Continue to dashboard”.</string>
+    <string name="installation_loading">Loading installations …</string>
+    <string name="installation_empty">No installations found.</string>
+    <string name="installation_empty_hint">No installations are currently accessible with this token. Check the permissions of your VRM account or manage the token.</string>
+    <string name="installation_standard_badge">Default installation</string>
+    <string name="installation_continue">Continue to dashboard</string>
+    <string name="installation_no_selection">No default installation selected yet. Tap an installation to select it.</string>
+    <string name="installation_refresh">Refresh installations</string>
+    <string name="installation_retry">Try again</string>
+    <string name="installation_manage_token">Manage token</string>
+    <string name="installation_unnamed">Unnamed installation</string>
+    <string name="installation_switch_error">The default installation could not be saved. Please try again.</string>
+    <string name="installation_error_forbidden">The token has no access to the installation list. Please check the token permissions in the VRM portal.</string>
+    <string name="installation_error_token_missing">No access token is stored. Please set up the token.</string>
+
+    <string name="dashboard_title">Dashboard</string>
+    <string name="dashboard_site_unknown">Selected installation</string>
+    <string name="dashboard_loading">Loading measurements …</string>
+    <string name="dashboard_no_data">No measurements loaded yet.</string>
+    <string name="dashboard_back">Back to installation selection</string>
+    <string name="dashboard_error_with_previous">Showing the most recently loaded values.</string>
+    <string name="dashboard_error_no_site">No installation selected. Please select an installation.</string>
+
+    <string name="dashboard_value_unavailable">–</string>
+    <string name="dashboard_syncing">Syncing…</string>
+    <string name="dashboard_energy_since_midnight">Since 00:00</string>
+    <string name="dashboard_energy_last_24h">Last 24 hours</string>
+    <string name="dashboard_energy_solar">Solar yield</string>
+    <string name="dashboard_energy_grid">Grid</string>
+    <string name="dashboard_energy_consumption">Consumption</string>
+
+    <string name="widget_mode_average">15-min average</string>
+    <string name="widget_mode_last">Last value</string>
+    <string name="widget_mode_unavailable">Not available</string>
+    <string name="widget_status_current">Current</string>
+    <string name="widget_status_stale">Stale</string>
+    <string name="widget_detail_with_window">%1$s · %2$s</string>
+    <string name="widget_row_with_mode">%1$s · %2$s</string>
+    <plurals name="widget_status_with_age">
+        <item quantity="one">%1$s · %2$d minute ago</item>
+        <item quantity="other">%1$s · %2$d minutes ago</item>
+    </plurals>
+    <string name="widget_value_unavailable">–</string>
+    <string name="widget_waiting">Waiting for update</string>
+    <string name="widget_no_site">No installation selected</string>
+    <string name="widget_no_data">No data</string>
+    <string name="widget_battery_label">Vlowstate Battery</string>
+    <string name="widget_battery_description">Battery state of charge as 15-minute average</string>
+    <string name="widget_battery_title">Battery</string>
+    <string name="widget_solar_label">Vlowstate Solar</string>
+    <string name="widget_solar_description">PV power as 15-minute average</string>
+    <string name="widget_solar_title">Solar</string>
+    <string name="widget_energy_label">Vlowstate Energy Overview</string>
+    <string name="widget_energy_description">Solar, consumption and grid import as 15-minute average</string>
+    <string name="widget_energy_title">Energy overview</string>
+    <string name="widget_energy_row_solar">Solar</string>
+    <string name="widget_energy_row_consumption">Consumption</string>
+    <string name="widget_energy_row_grid_import">Grid import</string>
+    <string name="widget_config_label">Choose installation for widget</string>
+    <string name="widget_config_title">Choose installation for widget</string>
+    <string name="widget_config_intro">The widget uses the installation selected in the app by default. You can assign a fixed installation here.</string>
+    <string name="widget_config_default">Currently selected installation (default)</string>
+    <string name="widget_config_loading">Loading installations …</string>
+    <string name="widget_config_error">Installations could not be loaded. You can use the default installation.</string>
+    <string name="widget_config_empty">No installations found.</string>
+    <string name="widget_config_unnamed">Unnamed installation</string>
+    <string name="widget_config_retry">Try again</string>
+    <string name="widget_config_cancel">Cancel</string>
+    <string name="widget_config_save_error">The installation could not be saved. Please try again.</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_language_title">Language</string>
+    <string name="settings_language_system">System language</string>
+    <string name="settings_language_german">Deutsch</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_hint">The language is used for the app and the widgets.</string>
+    <string name="settings_theme_title">Appearance</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_hint">The system setting follows the device.</string>
+    <string name="settings_management_title">Management</string>
+    <string name="settings_manage_installations">Installations and default installation</string>
+    <string name="settings_manage_token">Manage access token</string>
+    <string name="settings_info_title">Information</string>
+    <string name="settings_license">License</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_save_error">The setting could not be saved. Please try again.</string>
+    <string name="settings_license_title">License</string>
+    <string name="settings_license_text">Vlowstate is licensed under the GNU General Public License version 3 or later (GPL-3.0-or-later).\n\nCopyright © 2026 tobuff\n\nThis program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation. It is provided without any warranty, including without the implied warranty of merchantability or fitness for a particular purpose. The full license text is available in the LICENSE file in the source code repository.</string>
+    <string name="settings_license_open">Open GPL-3.0 in browser</string>
+    <string name="settings_privacy_title">Privacy</string>
+    <string name="settings_privacy_text">Vlowstate stores your VRM access token encrypted on this device only. The token is excluded from Android backups and device transfer. Measurements and settings are stored locally on the device only.\n\nThe app connects directly to the Victron VRM API and the Victron MQTT broker to read data from your installations only. There is no own server, no tracking, no advertising and no analytics. No data is transmitted to third parties.\n\nDeleting the token or uninstalling the app removes the local data.</string>
+</resources>

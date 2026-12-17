@@ -8,21 +8,23 @@ import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.provideContent
 import io.github.tobuff.vlowstate.R
+import io.github.tobuff.vlowstate.data.settings.AppLanguageManager
 import java.time.ZoneId
 import java.util.Locale
 
 /** Energieübersicht: Solar, Verbrauch und Netzbezug aus 15-Minuten-Werten. */
 class EnergyOverviewWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val title = context.getString(R.string.widget_energy_title)
+        val localized = AppLanguageManager.localized(context)
+        val title = localized.getString(R.string.widget_energy_title)
         val zoneId = ZoneId.systemDefault()
-        val locale = Locale.getDefault()
+        val locale = localized.resources.configuration.locales[0] ?: Locale.getDefault()
         val content: OverviewContent = when (val scene = WidgetSceneLoader.load(context, id)) {
-            WidgetScene.NoSite -> OverviewContent.Placeholder(WidgetTextMapper.noSite(context, title))
-            WidgetScene.Waiting -> OverviewContent.Placeholder(WidgetTextMapper.waiting(context, title))
+            WidgetScene.NoSite -> OverviewContent.Placeholder(WidgetTextMapper.noSite(localized, title))
+            WidgetScene.Waiting -> OverviewContent.Placeholder(WidgetTextMapper.waiting(localized, title))
             is WidgetScene.Ready -> OverviewContent.Overview(
                 WidgetTextMapper.energyOverview(
-                    context = context,
+                    context = localized,
                     values = scene.values,
                     nowMillis = scene.nowMillis,
                     zoneId = zoneId,

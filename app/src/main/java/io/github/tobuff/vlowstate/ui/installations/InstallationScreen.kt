@@ -55,6 +55,7 @@ fun InstallationApp(
     coordinator: InstallationCoordinator,
     onContinue: () -> Unit,
     onManageToken: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     var state by remember { mutableStateOf<InstallationUiState>(InstallationUiState.Loading) }
     var busy by remember { mutableStateOf(false) }
@@ -170,6 +171,14 @@ fun InstallationApp(
                 ) {
                     Text(stringResource(R.string.installation_manage_token))
                 }
+            }
+
+            OutlinedButton(
+                onClick = onOpenSettings,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.settings_title))
             }
         }
     }

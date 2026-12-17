@@ -116,8 +116,10 @@ class DashboardController(
     private val energyRangeStorage: EnergySummaryRangeStorage? = null,
     private val resolveSiteTimeZone: suspend (Long) -> String? = { null },
     private val onManualRefreshSuccess: suspend (Long) -> Unit = {},
+    private val energyRefreshIntervalMillis: Long = EnergySummaryRefresh.INTERVAL_MILLIS,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
+    private val energySummaryRefresher = EnergySummaryRefresher(energyRefreshIntervalMillis)
     private val siteMetadata = MutableStateFlow(SiteMetadata(siteId = selectedSiteId()))
     private val energyRange = MutableStateFlow(
         runCatching { energyRangeStorage?.read() }.getOrNull()
@@ -311,9 +313,12 @@ class DashboardController(
                     ?.takeIf { it.isNotBlank() }
                     ?.let { zone -> runCatching { ZoneId.of(zone) }.getOrNull() }
             } ?: ZoneId.systemDefault()
-            val summary = safely { source.load(siteId, zoneId) }
-            if (activeSiteId == siteId) {
-                energySummary.value = summary
+            energySummaryRefresher.run {
+                if (activeSiteId != siteId || !foreground || !dashboardVisible) return@run
+                val summary = safely { source.load(siteId, zoneId) }
+                if (activeSiteId == siteId && summary != null) {
+                    energySummary.value = summary
+                }
             }
         }
     }

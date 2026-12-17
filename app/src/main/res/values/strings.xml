@@ -116,4 +116,29 @@
     <string name="widget_config_retry">Erneut versuchen</string>
     <string name="widget_config_cancel">Abbrechen</string>
     <string name="widget_config_save_error">Die Anlage konnte nicht gespeichert werden. Bitte versuche es erneut.</string>
+
+    <string name="settings_title">Einstellungen</string>
+    <string name="settings_language_title">Sprache</string>
+    <string name="settings_language_system">Systemsprache</string>
+    <string name="settings_language_german">Deutsch</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_hint">Die Sprache wird für die App und die Widgets verwendet.</string>
+    <string name="settings_theme_title">Darstellung</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Hell</string>
+    <string name="settings_theme_dark">Dunkel</string>
+    <string name="settings_theme_hint">Die Systemeinstellung folgt dem Gerät.</string>
+    <string name="settings_management_title">Verwaltung</string>
+    <string name="settings_manage_installations">Anlagen und Standardanlage</string>
+    <string name="settings_manage_token">Access Token verwalten</string>
+    <string name="settings_info_title">Informationen</string>
+    <string name="settings_license">Lizenz</string>
+    <string name="settings_privacy">Datenschutz</string>
+    <string name="settings_back">Zurück</string>
+    <string name="settings_save_error">Die Einstellung konnte nicht gespeichert werden. Bitte versuche es erneut.</string>
+    <string name="settings_license_title">Lizenz</string>
+    <string name="settings_license_text">Vlowstate steht unter der GNU General Public License Version 3 oder später (GPL-3.0-or-later).\n\nCopyright © 2026 tobuff\n\nDieses Programm ist freie Software: Du kannst es unter den Bedingungen der GNU General Public License weiterverbreiten und/oder verändern, wie von der Free Software Foundation veröffentlicht. Es wird ohne jegliche Gewährleistung bereitgestellt, auch ohne die implizite Gewährleistung der Marktgängigkeit oder Eignung für einen bestimmten Zweck. Den vollständigen Lizenztext findest du in der Datei LICENSE im Quellcode-Repository.</string>
+    <string name="settings_license_open">GPL-3.0 im Browser öffnen</string>
+    <string name="settings_privacy_title">Datenschutz</string>
+    <string name="settings_privacy_text">Vlowstate speichert deinen VRM Access Token ausschließlich verschlüsselt auf diesem Gerät. Der Token ist von Android-Backups und Geräteübertragung ausgeschlossen. Messwerte und Einstellungen werden nur lokal auf dem Gerät gespeichert.\n\nDie App verbindet sich direkt mit der Victron VRM API und dem Victron-MQTT-Broker, um ausschließlich lesend Daten deiner Anlagen abzurufen. Es gibt keinen eigenen Server, kein Tracking, keine Werbung und keine Analyse. Es werden keine Daten an Dritte übermittelt.\n\nWenn du den Token löschst oder die App deinstallierst, werden die lokalen Daten entfernt.</string>
 </resources>

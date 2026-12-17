@@ -4,6 +4,7 @@
 package io.github.tobuff.vlowstate.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import io.github.tobuff.vlowstate.R
 import io.github.tobuff.vlowstate.VlowstateApplication
 import io.github.tobuff.vlowstate.data.installations.InstallationsLoadResult
+import io.github.tobuff.vlowstate.data.settings.AppLanguageManager
 import io.github.tobuff.vlowstate.domain.model.Installation
 import io.github.tobuff.vlowstate.ui.theme.VlowstateTheme
 import kotlinx.coroutines.CancellationException
@@ -48,6 +50,10 @@ class WidgetConfigActivity : ComponentActivity() {
     private val vlowstateApp: VlowstateApplication
         get() = application as VlowstateApplication
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguageManager.wrapContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val appWidgetId = intent
@@ -58,8 +64,9 @@ class WidgetConfigActivity : ComponentActivity() {
             return
         }
         setResult(RESULT_CANCELED)
+        val theme = vlowstateApp.settingsRepository.theme()
         setContent {
-            VlowstateTheme {
+            VlowstateTheme(theme = theme) {
                 WidgetConfigScreen(appWidgetId)
             }
         }

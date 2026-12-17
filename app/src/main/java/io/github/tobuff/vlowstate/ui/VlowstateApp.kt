@@ -16,11 +16,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import io.github.tobuff.vlowstate.data.installations.InstallationCoordinator
+import io.github.tobuff.vlowstate.data.settings.AppSettingsRepository
 import io.github.tobuff.vlowstate.data.token.TokenPresence
 import io.github.tobuff.vlowstate.data.token.TokenSetupCoordinator
 import io.github.tobuff.vlowstate.ui.dashboard.DashboardApp
 import io.github.tobuff.vlowstate.ui.dashboard.DashboardController
 import io.github.tobuff.vlowstate.ui.installations.InstallationApp
+import io.github.tobuff.vlowstate.ui.settings.SettingsApp
 import io.github.tobuff.vlowstate.ui.token.TokenSetupApp
 
 private enum class RootScreen {
@@ -29,6 +31,7 @@ private enum class RootScreen {
     INSTALLATIONS,
     DASHBOARD,
     TOKEN_MANAGE,
+    SETTINGS,
 }
 
 @Composable
@@ -36,8 +39,11 @@ fun VlowstateApp(
     tokenCoordinator: TokenSetupCoordinator,
     installationCoordinator: InstallationCoordinator,
     dashboardController: DashboardController,
+    settingsRepository: AppSettingsRepository,
+    onLanguageChanged: () -> Unit,
 ) {
     var screen by remember { mutableStateOf(RootScreen.LOADING) }
+    var settingsBackScreen by remember { mutableStateOf(RootScreen.INSTALLATIONS) }
 
     LaunchedEffect(Unit) {
         screen = when (tokenCoordinator.checkPresence()) {
@@ -78,10 +84,18 @@ fun VlowstateApp(
             coordinator = installationCoordinator,
             onContinue = { screen = RootScreen.DASHBOARD },
             onManageToken = { screen = RootScreen.TOKEN_MANAGE },
+            onOpenSettings = {
+                settingsBackScreen = RootScreen.INSTALLATIONS
+                screen = RootScreen.SETTINGS
+            },
         )
         RootScreen.DASHBOARD -> DashboardApp(
             controller = dashboardController,
             onChangeInstallation = { screen = RootScreen.INSTALLATIONS },
+            onOpenSettings = {
+                settingsBackScreen = RootScreen.DASHBOARD
+                screen = RootScreen.SETTINGS
+            },
         )
         RootScreen.TOKEN_MANAGE -> TokenSetupApp(
             coordinator = tokenCoordinator,
@@ -89,6 +103,13 @@ fun VlowstateApp(
             onTokenAvailable = { screen = RootScreen.INSTALLATIONS },
             onTokenDeleted = { screen = RootScreen.TOKEN_SETUP },
             onBack = { screen = RootScreen.INSTALLATIONS },
+        )
+        RootScreen.SETTINGS -> SettingsApp(
+            repository = settingsRepository,
+            onBack = { screen = settingsBackScreen },
+            onManageInstallations = { screen = RootScreen.INSTALLATIONS },
+            onManageToken = { screen = RootScreen.TOKEN_MANAGE },
+            onLanguageChanged = onLanguageChanged,
         )
     }
 }

@@ -190,21 +190,21 @@ class DashboardFormatterTest {
     }
 
     @Test
-    fun formatValue_gridImportUsesKilowattHoursWithTwoDecimals() {
+    fun formatValue_gridImportUsesKilowattHoursWithOneDecimal() {
         assertEquals(
-            "0,00 kWh",
+            "0,0 kWh",
             DashboardFormatter.formatValue(measurement(DataPoint.GRID_IMPORT_ENERGY, 0.0), locale),
         )
         assertEquals(
-            "1,24 kWh",
+            "1,2 kWh",
             DashboardFormatter.formatValue(measurement(DataPoint.GRID_IMPORT_ENERGY, 1.239), locale),
         )
     }
 
     @Test
-    fun formatEnergyKwh_usesTwoDecimalsAndReturnsNullForMissing() {
-        assertEquals("0,00 kWh", DashboardFormatter.formatEnergyKwh(0.0, locale))
-        assertEquals("12,35 kWh", DashboardFormatter.formatEnergyKwh(12.345, locale))
+    fun formatEnergyKwh_usesOneDecimalAndReturnsNullForMissing() {
+        assertEquals("0,0 kWh", DashboardFormatter.formatEnergyKwh(0.0, locale))
+        assertEquals("12,4 kWh", DashboardFormatter.formatEnergyKwh(12.36, locale))
         assertNull(DashboardFormatter.formatEnergyKwh(null, locale))
         assertNull(DashboardFormatter.formatEnergyKwh(Double.NaN, locale))
     }
@@ -213,10 +213,10 @@ class DashboardFormatterTest {
     fun formatEnergyKwhParts_splitsAtDecimalSeparatorForColumnAlignment() {
         val parts = requireNotNull(DashboardFormatter.formatEnergyKwhParts(1234.5, locale))
         assertEquals("1.234", parts.whole)
-        assertEquals(",50 kWh", parts.fraction)
+        assertEquals(",5 kWh", parts.fraction)
         val zero = requireNotNull(DashboardFormatter.formatEnergyKwhParts(0.0, locale))
         assertEquals("0", zero.whole)
-        assertEquals(",00 kWh", zero.fraction)
+        assertEquals(",0 kWh", zero.fraction)
         assertNull(DashboardFormatter.formatEnergyKwhParts(null, locale))
         assertNull(DashboardFormatter.formatEnergyKwhParts(Double.NaN, locale))
     }

@@ -8,12 +8,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import io.github.tobuff.vlowstate.data.settings.AppTheme
 
 @Composable
 fun VlowstateTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    theme: AppTheme = AppTheme.SYSTEM,
     content: @Composable () -> Unit,
 ) {
+    val darkTheme = theme.isDark(isSystemInDarkTheme())
     MaterialTheme(
         colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme(),
         content = content,

@@ -30,6 +30,14 @@ android {
         }
     }
 
+    // Die App wechselt die Sprache zur Laufzeit; beide Sprachressourcen
+    // müssen daher in jeder APK/AAB enthalten bleiben.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

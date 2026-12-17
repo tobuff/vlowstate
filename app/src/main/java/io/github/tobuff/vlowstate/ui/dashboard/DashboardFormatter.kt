@@ -74,7 +74,7 @@ object DashboardFormatter {
             DataPoint.GRID_EXPORT_ENERGY,
             DataPoint.SOLAR_YIELD_ENERGY,
             DataPoint.CONSUMPTION_ENERGY,
-            -> "#,##0.00"
+            -> "#,##0.0"
         }
         return "${decimalFormat(pattern, locale).format(value)} ${measurement.unit.symbol}"
     }
@@ -129,7 +129,7 @@ object DashboardFormatter {
     }
 
     /**
-     * Formatiert eine Energie-Tagessumme in kWh mit zwei Dezimalstellen.
+     * Formatiert eine Energie-Tagessumme in kWh mit einer Dezimalstelle.
      * Fehlt der Wert, liefert die Funktion `null`; die Oberfläche zeigt dann
      * den Platzhalter statt einer erfundenen `0`.
      */
@@ -150,7 +150,7 @@ object DashboardFormatter {
     ): EnergyKwhParts? {
         if (value == null || !value.isFinite()) return null
         val symbols = DecimalFormatSymbols(locale)
-        val format = DecimalFormat("#,##0.00", symbols).apply { isGroupingUsed = true }
+        val format = DecimalFormat("#,##0.0", symbols).apply { isGroupingUsed = true }
         val text = format.format(value)
         val separator = symbols.decimalSeparator
         val splitIndex = text.indexOf(separator)

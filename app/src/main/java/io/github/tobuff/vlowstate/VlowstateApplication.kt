@@ -4,6 +4,7 @@
 package io.github.tobuff.vlowstate
 
 import android.app.Application
+import android.content.Context
 import io.github.tobuff.vlowstate.data.energy.EnergySummaryRangeStorage
 import io.github.tobuff.vlowstate.data.energy.EnergySummarySource
 import io.github.tobuff.vlowstate.data.energy.SharedPreferencesEnergySummaryRangeStorage
@@ -21,6 +22,9 @@ import io.github.tobuff.vlowstate.data.live.VrmRestLiveConnectionResolver
 import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadResult
 import io.github.tobuff.vlowstate.data.measurements.MeasurementRepository
 import io.github.tobuff.vlowstate.data.measurements.SharedPreferencesMeasurementCacheStorage
+import io.github.tobuff.vlowstate.data.settings.AppLanguageManager
+import io.github.tobuff.vlowstate.data.settings.AppSettingsRepository
+import io.github.tobuff.vlowstate.data.settings.SharedPreferencesAppSettingsStorage
 import io.github.tobuff.vlowstate.data.token.KeystoreTokenCipher
 import io.github.tobuff.vlowstate.data.token.SharedPreferencesTokenStorage
 import io.github.tobuff.vlowstate.data.token.TokenRepository
@@ -39,6 +43,14 @@ import io.github.tobuff.vlowstate.widget.WidgetCatalog
  * MeasurementRepository ist die gemeinsame Datenquelle für Messwerte.
  */
 class VlowstateApplication : Application() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLanguageManager.wrapContext(base))
+    }
+
+    val settingsRepository: AppSettingsRepository by lazy {
+        AppSettingsRepository(SharedPreferencesAppSettingsStorage(applicationContext))
+    }
+
     private val tokenRepository: TokenRepository by lazy {
         TokenRepository(
             cipher = KeystoreTokenCipher(),

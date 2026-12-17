@@ -6,6 +6,7 @@ package io.github.tobuff.vlowstate.ui.dashboard
 import io.github.tobuff.vlowstate.data.energy.EnergySummary
 import io.github.tobuff.vlowstate.data.energy.EnergySummaryRange
 import io.github.tobuff.vlowstate.data.energy.EnergySummaryRangeStorage
+import io.github.tobuff.vlowstate.data.energy.EnergySummarySource
 import io.github.tobuff.vlowstate.data.energy.EnergyTotals
 import io.github.tobuff.vlowstate.data.installations.InMemoryInstallationSelectionStorage
 import io.github.tobuff.vlowstate.data.installations.InstallationSelectionStorage
@@ -812,6 +813,55 @@ class DashboardControllerTest {
 
             controller.refresh()
             awaitUntil { server.requestCount >= 3 }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun energySummaryRefreshesEveryMinuteWhileVisibleAndStopsInBackground() = runBlocking {
+        installDefaultDispatcher()
+        val loads = AtomicInteger(0)
+        val source = EnergySummarySource { _, _ ->
+            val count = loads.incrementAndGet()
+            EnergySummary(
+                sinceMidnight = EnergyTotals(solarYieldKwh = count.toDouble()),
+            )
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val controller = DashboardController(
+            repository = repository(),
+            selectedSiteId = { 101L },
+            resolveSiteName = { "Testanlage" },
+            liveSession = null,
+            energySummarySource = source,
+            energyRefreshIntervalMillis = 40L,
+            scope = scope,
+        )
+        try {
+            controller.onForeground()
+            controller.setDashboardVisible(true)
+            awaitUntil { loads.get() >= 3 }
+            assertEquals(
+                3.0,
+                controller.uiState.value.energySummary!!.sinceMidnight.solarYieldKwh!!,
+                0.5,
+            )
+
+            controller.setDashboardVisible(false)
+            awaitUntil { controller.uiState.value.siteId == null }
+            val afterHide = loads.get()
+            delay(150)
+            assertEquals(afterHide, loads.get())
+
+            controller.setDashboardVisible(true)
+            awaitUntil { loads.get() >= afterHide + 2 }
+
+            controller.onBackground()
+            delay(150)
+            val afterBackground = loads.get()
+            delay(150)
+            assertEquals(afterBackground, loads.get())
         } finally {
             scope.cancel()
         }
