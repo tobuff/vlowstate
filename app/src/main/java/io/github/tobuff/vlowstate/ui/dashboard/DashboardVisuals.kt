@@ -63,6 +63,8 @@ private val PvColor = Color(0xFFE3A23B)
 private val GridColor = Color(0xFF6B7FD7)
 private val ConsumptionColor = Color(0xFF3E9A86)
 private val BatteryColor = Color(0xFF56A76B)
+private val BatteryWarningColor = Color(0xFFE38B2C)
+private val BatteryCriticalColor = Color(0xFFD64545)
 private val CenterBlue = Color(0xFF3B82F6)
 
 @Composable
@@ -183,19 +185,19 @@ private fun FlowTile(
                 BatteryIcon(
                     filledBars = DashboardFormatter.batteryBars(measurement.value),
                     color = color,
-                    modifier = Modifier.size(size * 0.27f),
+                    modifier = Modifier.size(size * 0.33f),
                 )
             } else {
                 DataPointIcon(
                     dataPoint = dataPoint,
                     color = color,
-                    modifier = Modifier.size(size * 0.27f),
+                    modifier = Modifier.size(size * 0.33f),
                 )
             }
             Text(
                 text = valueText,
                 style = MaterialTheme.typography.titleMedium,
-                fontSize = 15.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -207,7 +209,7 @@ private fun FlowTile(
                 Text(
                     text = secondaryText,
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false,
@@ -219,7 +221,7 @@ private fun FlowTile(
                 Text(
                     text = stringResource(R.string.dashboard_syncing),
                     style = MaterialTheme.typography.labelSmall,
-                    fontSize = 9.sp,
+                    fontSize = 10.sp,
                     color = color,
                     maxLines = 1,
                     textAlign = TextAlign.Center,
@@ -541,13 +543,27 @@ private fun BatteryIcon(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
+    val count = filledBars.coerceIn(0, 6)
+    val effectiveColor = when {
+        count <= 1 -> BatteryCriticalColor
+        count == 2 -> BatteryWarningColor
+        else -> color
+    }
     Canvas(modifier = modifier) {
         val stroke = size.minDimension * 0.065f
-        val outline = color.copy(alpha = 0.85f)
-        val bodyLeft = size.width * 0.08f
-        val bodyWidth = size.width * 0.74f
-        val bodyTop = size.height * 0.27f
-        val bodyHeight = size.height * 0.46f
+        val outline = effectiveColor.copy(alpha = 0.85f)
+
+        // Stehende Batterie: Pol oben, Körper vertikal.
+        drawRoundRect(
+            color = outline,
+            topLeft = Offset(size.width * 0.42f, size.height * 0.05f),
+            size = Size(size.width * 0.16f, size.height * 0.10f),
+            cornerRadius = CornerRadius(size.minDimension * 0.04f),
+        )
+        val bodyLeft = size.width * 0.27f
+        val bodyWidth = size.width * 0.46f
+        val bodyTop = size.height * 0.14f
+        val bodyHeight = size.height * 0.81f
         drawRoundRect(
             color = outline,
             topLeft = Offset(bodyLeft, bodyTop),
@@ -555,34 +571,29 @@ private fun BatteryIcon(
             cornerRadius = CornerRadius(size.minDimension * 0.09f),
             style = Stroke(width = stroke),
         )
-        drawRoundRect(
-            color = outline,
-            topLeft = Offset(size.width * 0.82f, size.height * 0.42f),
-            size = Size(size.width * 0.10f, size.height * 0.16f),
-            cornerRadius = CornerRadius(size.minDimension * 0.04f),
-        )
 
-        val barsLeft = size.width * 0.16f
-        val barsRight = size.width * 0.76f
-        val gap = size.width * 0.024f
-        val barWidth = (barsRight - barsLeft - gap * 5f) / 6f
-        val barTop = size.height * 0.35f
-        val barHeight = size.height * 0.30f
+        // Sechs Balken von unten nach oben gefüllt.
+        val barsLeft = size.width * 0.34f
+        val barsRight = size.width * 0.66f
+        val gap = size.height * 0.022f
+        val barsTop = size.height * 0.21f
+        val barsBottom = size.height * 0.88f
+        val barHeight = (barsBottom - barsTop - gap * 5f) / 6f
+        val barWidth = barsRight - barsLeft
         val barBrush = Brush.verticalGradient(
             colors = listOf(
-                lerp(color, Color.White, 0.45f),
-                color,
-                lerp(color, Color.Black, 0.15f),
+                lerp(effectiveColor, Color.White, 0.45f),
+                effectiveColor,
+                lerp(effectiveColor, Color.Black, 0.15f),
             ),
         )
-        val count = filledBars.coerceIn(0, 6)
         for (index in 0 until count) {
-            val left = barsLeft + index * (barWidth + gap)
+            val top = barsBottom - (index + 1) * barHeight - index * gap
             drawRoundRect(
                 brush = barBrush,
-                topLeft = Offset(left, barTop),
+                topLeft = Offset(barsLeft, top),
                 size = Size(barWidth, barHeight),
-                cornerRadius = CornerRadius(barWidth * 0.3f),
+                cornerRadius = CornerRadius(barHeight * 0.3f),
             )
         }
     }

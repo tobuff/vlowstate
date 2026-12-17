@@ -66,20 +66,9 @@
     <string name="dashboard_site_unknown">Ausgewählte Anlage</string>
     <string name="dashboard_loading">Messwerte werden geladen …</string>
     <string name="dashboard_no_data">Noch keine Messwerte geladen.</string>
-    <string name="dashboard_refresh">Jetzt aktualisieren</string>
-    <string name="dashboard_refreshing">Wird aktualisiert …</string>
-    <string name="dashboard_change_installation">Anlagen wechseln</string>
+    <string name="dashboard_back">Zurück zur Anlagenauswahl</string>
     <string name="dashboard_error_with_previous">Angezeigt werden die zuletzt erfolgreich geladenen Werte.</string>
     <string name="dashboard_error_no_site">Es ist keine Anlage ausgewählt. Bitte wähle eine Anlage aus.</string>
-
-    <string name="dashboard_live_connecting">Verbinde …</string>
-    <string name="dashboard_live_live">Live</string>
-    <string name="dashboard_live_reconnecting">Wiederverbindung …</string>
-    <string name="dashboard_live_offline">Offline</string>
-    <string name="dashboard_live_detail_auth">Daten nicht verfügbar: Der Token ist ungültig, abgelaufen oder wurde widerrufen. Bitte ersetze ihn in der Tokenverwaltung.</string>
-    <string name="dashboard_live_detail_config">Daten nicht verfügbar: Die Live-Verbindung ist nicht konfiguriert.</string>
-    <string name="dashboard_live_detail_unavailable">Daten nicht verfügbar: Die Live-Verbindung ist derzeit nicht erreichbar.</string>
-    <string name="dashboard_live_detail_network">Keine Netzwerkverbindung. Wiederverbindung läuft automatisch.</string>
 
     <string name="dashboard_value_unavailable">–</string>
     <string name="dashboard_syncing">Syncing…</string>

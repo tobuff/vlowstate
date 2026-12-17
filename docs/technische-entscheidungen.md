@@ -264,3 +264,8 @@ Hinweis: In dieser Umgebung sind JDK/SDK/Gradle unter `.tools/` außerhalb des R
 ## Sicherheitsgrundsatz
 
 Siehe `docs/api-spezifikation.md`, Abschnitt 0: Ausschließlich lesende GET-Aufrufe; die Victron-Anlage wird niemals verändert. Der Access Token wird niemals veröffentlicht und bleibt außerhalb des Git-Repositories.
+
+## Dashboard-Feinschliff (17. Dezember 2026)
+
+- **Darstellung:** Größere Texte und Symbole in den vier Kreisen; Kreis-Bereich vertikal in der Bildschirmmitte zentriert. Batterie-Symbol steht vertikal (90° gedreht) mit Pol oben und von unten gefüllten Balken; bei ≤1 Balken rot, bei 2 Balken orange, sonst grün.
+- **Kopf und Bedienung:** „Jetzt aktualisieren“-, „Anlagen wechseln“-Schaltfläche und Live-Statusbalken entfernt; Zurück-Pfeil vor „Vlowstate“ führt zur Anlagenauswahl. Keine Änderung an MQTT-Logik, Keepalive oder Polling-Regeln (223 Tests in 22 Suites, `assembleDebug` und `lintDebug` erfolgreich, 0 Errors, 10 bekannte Warnungen). Keine visuelle Geräteprüfung möglich.
