@@ -13,19 +13,20 @@ import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
 
 /**
- * Plant die Widget-Aktualisierung ausschließlich über WorkManager:
- * - ein einmaliger Lauf direkt nach dem Hinzufügen des Widgets,
- * - danach ein periodischer Lauf alle 15 Minuten.
- * Es gibt keinen Foreground Service, keine Benachrichtigung und kein
- * klassisches updatePeriodMillis im Widget-Provider.
+ * Plant die gemeinsame Widget-Aktualisierung ausschließlich über WorkManager:
+ * - ein einmaliger Lauf direkt nach dem Hinzufügen,
+ * - danach ein periodischer Lauf alle 15 Minuten (Mindestintervall).
+ * Ein gemeinsamer Worker aktualisiert alle drei Widget-Typen. Es gibt keinen
+ * Foreground Service, keine Benachrichtigung und kein klassisches
+ * `updatePeriodMillis` in den Widget-Providern.
  */
-object WidgetPrototypeScheduler {
-    const val PERIODIC_WORK_NAME: String = "vlowstate_widget_prototype_periodic"
-    const val IMMEDIATE_WORK_NAME: String = "vlowstate_widget_prototype_immediate"
+object WidgetUpdateScheduler {
+    const val PERIODIC_WORK_NAME: String = "vlowstate_widgets_periodic"
+    const val IMMEDIATE_WORK_NAME: String = "vlowstate_widgets_immediate"
 
     fun schedulePeriodic(context: Context) {
-        val request = PeriodicWorkRequestBuilder<WidgetPrototypeWorker>(
-            WidgetPrototypeFormatter.UPDATE_INTERVAL_MINUTES,
+        val request = PeriodicWorkRequestBuilder<WidgetUpdateWorker>(
+            WidgetFormatter.UPDATE_INTERVAL_MINUTES,
             TimeUnit.MINUTES,
         )
             .setConstraints(Constraints.NONE)
@@ -38,7 +39,7 @@ object WidgetPrototypeScheduler {
     }
 
     fun enqueueImmediate(context: Context) {
-        val request = OneTimeWorkRequestBuilder<WidgetPrototypeWorker>()
+        val request = OneTimeWorkRequestBuilder<WidgetUpdateWorker>()
             .setConstraints(Constraints.NONE)
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(

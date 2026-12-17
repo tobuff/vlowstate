@@ -26,7 +26,12 @@ import io.github.tobuff.vlowstate.data.token.SharedPreferencesTokenStorage
 import io.github.tobuff.vlowstate.data.token.TokenRepository
 import io.github.tobuff.vlowstate.data.token.TokenSetupCoordinator
 import io.github.tobuff.vlowstate.data.vrm.VrmApiClient
+import io.github.tobuff.vlowstate.data.widget.SharedPreferencesWidgetAssignmentStorage
+import io.github.tobuff.vlowstate.data.widget.WidgetAssignmentStorage
+import io.github.tobuff.vlowstate.data.widget.WidgetDataRepository
+import io.github.tobuff.vlowstate.data.widget.WidgetType
 import io.github.tobuff.vlowstate.ui.dashboard.DashboardController
+import io.github.tobuff.vlowstate.widget.WidgetCatalog
 
 /**
  * App-weite gemeinsame Instanzen für Oberfläche, Widgets und Hintergrundarbeit.
@@ -92,6 +97,22 @@ class VlowstateApplication : Application() {
         )
     }
 
+    val widgetAssignmentStorage: WidgetAssignmentStorage by lazy {
+        SharedPreferencesWidgetAssignmentStorage(applicationContext)
+    }
+
+    /** Gemeinsamer 15-Minuten-Cache der Widgets; getrennte Datei vom Live-Cache. */
+    val widgetDataRepository: WidgetDataRepository by lazy {
+        WidgetDataRepository(
+            tokenRepository = tokenRepository,
+            cacheStorage = SharedPreferencesMeasurementCacheStorage(
+                applicationContext,
+                WidgetDataRepository.PREFS_FILE_NAME,
+            ),
+            apiClientFactory = vrmApiClientFactory,
+        )
+    }
+
     /**
      * App-weite Vordergrund-MQTT-Sitzung. Die Live-Updates werden an das
      * MeasurementRepository angebunden; der DashboardController startet und
@@ -127,6 +148,22 @@ class VlowstateApplication : Application() {
             energySummarySource = energySummaryRepository,
             energyRangeStorage = energyRangeStorage,
             resolveSiteTimeZone = { siteId -> installationCoordinator.resolveSiteTimezone(siteId) },
+            onManualRefreshSuccess = { siteId -> refreshWidgetsAfterManualRefresh(siteId) },
         )
+    }
+
+    /**
+     * Nach einem erfolgreichen manuellen Refresh im Vordergrund werden die
+     * Widget-Daten der Anlage neu geladen (nur wenn Widgets aktiv sind) und
+     * alle vorhandenen Widgets aktualisiert. Kein Aufruf ohne aktive Widgets.
+     */
+    private suspend fun refreshWidgetsAfterManualRefresh(siteId: Long) {
+        if (siteId <= 0L) return
+        val active = runCatching { WidgetCatalog.activeWidgets(applicationContext) }.getOrNull()
+            ?: return
+        if (active.isEmpty()) return
+        val needsGridImport = active.any { it.type == WidgetType.ENERGY_OVERVIEW }
+        widgetDataRepository.refresh(siteId, includeGridImport = needsGridImport)
+        WidgetCatalog.updateAll(applicationContext)
     }
 }

@@ -12,6 +12,7 @@ import io.github.tobuff.vlowstate.data.live.LiveConnectionState
 import io.github.tobuff.vlowstate.data.live.LiveConnectionStatus
 import io.github.tobuff.vlowstate.data.live.LiveSession
 import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadError
+import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadResult
 import io.github.tobuff.vlowstate.data.measurements.MeasurementRepository
 import io.github.tobuff.vlowstate.domain.model.SiteMeasurements
 import io.github.tobuff.vlowstate.domain.model.Timestamp
@@ -114,6 +115,7 @@ class DashboardController(
     private val energySummarySource: EnergySummarySource? = null,
     private val energyRangeStorage: EnergySummaryRangeStorage? = null,
     private val resolveSiteTimeZone: suspend (Long) -> String? = { null },
+    private val onManualRefreshSuccess: suspend (Long) -> Unit = {},
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val siteMetadata = MutableStateFlow(SiteMetadata(siteId = selectedSiteId()))
@@ -205,7 +207,16 @@ class DashboardController(
     fun refresh() {
         scope.launch {
             // Fehler werden bereits über den Repository-State angezeigt.
-            safely { repository.refreshSelected() }
+            val result = safely { repository.refreshSelected() }
+            val refreshedSiteId = (result as? MeasurementLoadResult.Success)
+                ?.data
+                ?.siteId
+                ?.takeIf { it > 0L }
+            if (refreshedSiteId != null) {
+                scope.launch {
+                    safely { onManualRefreshSuccess(refreshedSiteId) }
+                }
+            }
             syncMutex.withLock {
                 val site = activeSiteId
                 if (site != null && foreground && dashboardVisible) {

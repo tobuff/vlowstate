@@ -24,16 +24,49 @@
             </intent-filter>
         </activity>
 
-        <receiver
-            android:name=".widget.VlowstateWidgetPrototypeReceiver"
+        <activity
+            android:name=".widget.WidgetConfigActivity"
             android:exported="true"
-            android:label="@string/widget_prototype_label">
+            android:label="@string/widget_config_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".widget.BatteryWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_battery_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/vlowstate_widget_prototype_info" />
+                android:resource="@xml/vlowstate_widget_battery_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SolarWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_solar_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vlowstate_widget_solar_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.EnergyOverviewWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_energy_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vlowstate_widget_energy_overview_info" />
         </receiver>
     </application>
 

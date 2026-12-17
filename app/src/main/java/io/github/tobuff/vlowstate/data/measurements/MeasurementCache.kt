@@ -28,9 +28,12 @@ object NoOpMeasurementCacheStorage : MeasurementCacheStorage {
  * Es werden keine Zugangsdaten abgelegt; die Datei ist nicht Teil von
  * Backups (`android:allowBackup="false"`).
  */
-class SharedPreferencesMeasurementCacheStorage(context: Context) : MeasurementCacheStorage {
+class SharedPreferencesMeasurementCacheStorage(
+    context: Context,
+    prefsFileName: String = PREFS_FILE_NAME,
+) : MeasurementCacheStorage {
     private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS_FILE_NAME, Context.MODE_PRIVATE)
+        .getSharedPreferences(prefsFileName, Context.MODE_PRIVATE)
 
     override fun read(siteId: Long): String? {
         if (siteId <= 0L) return null
