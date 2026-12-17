@@ -406,6 +406,10 @@ class DashboardControllerTest {
                 live.stops.get() >= 1 &&
                     controller.uiState.value.connection.status == DashboardConnectionStatus.OFFLINE
             }
+            // Beim Entsperren soll das Dashboard mit der zuletzt angezeigten
+            // Anlage erhalten bleiben und nicht zur Auswahl zurückspringen.
+            assertEquals(101L, controller.uiState.value.siteId)
+            assertEquals("Testanlage", controller.uiState.value.siteName)
             val requestsWhileBackground = server.requestCount
             delay(200)
             assertEquals(requestsWhileBackground, server.requestCount)

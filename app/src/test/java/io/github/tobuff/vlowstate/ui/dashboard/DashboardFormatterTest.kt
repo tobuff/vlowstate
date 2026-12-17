@@ -222,6 +222,29 @@ class DashboardFormatterTest {
     }
 
     @Test
+    fun batteryPowerSign_usesPlusAndMinusInsteadOfWords() {
+        assertEquals("+", DashboardFormatter.batteryPowerSign(450.0))
+        assertEquals("-", DashboardFormatter.batteryPowerSign(-325.4))
+        assertEquals("", DashboardFormatter.batteryPowerSign(0.0))
+        assertEquals("", DashboardFormatter.batteryPowerSign(0.5))
+        assertEquals("", DashboardFormatter.batteryPowerSign(-0.5))
+        assertNull(DashboardFormatter.batteryPowerSign(null))
+        assertNull(DashboardFormatter.batteryPowerSign(Double.NaN))
+    }
+
+    @Test
+    fun energyBarFraction_scalesAgainstLargestValueAndClamps() {
+        assertEquals(1f, DashboardFormatter.energyBarFraction(2.0, 2.0), 0.0001f)
+        assertEquals(0.5f, DashboardFormatter.energyBarFraction(1.0, 2.0), 0.0001f)
+        assertEquals(0f, DashboardFormatter.energyBarFraction(0.0, 2.0), 0.0001f)
+        assertEquals(0f, DashboardFormatter.energyBarFraction(null, 2.0), 0.0001f)
+        assertEquals(0f, DashboardFormatter.energyBarFraction(1.0, 0.0), 0.0001f)
+        assertEquals(0f, DashboardFormatter.energyBarFraction(1.0, null), 0.0001f)
+        assertEquals(0f, DashboardFormatter.energyBarFraction(Double.NaN, 2.0), 0.0001f)
+        assertEquals(1f, DashboardFormatter.energyBarFraction(3.0, 2.0), 0.0001f)
+    }
+
+    @Test
     fun formatValue_realZeroIsValidValueNotUnavailable() {
         assertEquals(
             "0 W",

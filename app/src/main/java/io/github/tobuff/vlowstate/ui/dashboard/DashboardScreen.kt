@@ -5,6 +5,8 @@ package io.github.tobuff.vlowstate.ui.dashboard
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,11 +15,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +33,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.stringResource
@@ -38,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.tobuff.vlowstate.R
 import io.github.tobuff.vlowstate.data.energy.EnergySummary
 import io.github.tobuff.vlowstate.data.energy.EnergySummaryRange
@@ -191,64 +198,145 @@ private fun EnergySummarySection(
             stringResource(R.string.dashboard_energy_last_24h)
     }
     val unavailable = stringResource(R.string.dashboard_value_unavailable)
-    val rows = listOf(
-        stringResource(R.string.dashboard_energy_solar) to
-            DashboardFormatter.formatEnergyKwhParts(totals.solarYieldKwh, locale),
-        stringResource(R.string.dashboard_energy_grid) to
-            DashboardFormatter.formatEnergyKwhParts(totals.gridImportKwh, locale),
-        stringResource(R.string.dashboard_energy_consumption) to
-            DashboardFormatter.formatEnergyKwhParts(totals.consumptionKwh, locale),
+    val maxValue = listOfNotNull(
+        totals.solarYieldKwh,
+        totals.gridImportKwh,
+        totals.consumptionKwh,
     )
-    val lineStyle = MaterialTheme.typography.bodyLarge
+        .filter { value -> value.isFinite() && value > 0.0 }
+        .maxOrNull()
+    val rows = listOf(
+        EnergyRow(
+            label = stringResource(R.string.dashboard_energy_solar),
+            parts = DashboardFormatter.formatEnergyKwhParts(totals.solarYieldKwh, locale),
+            value = totals.solarYieldKwh,
+            color = PvColor,
+        ),
+        EnergyRow(
+            label = stringResource(R.string.dashboard_energy_grid),
+            parts = DashboardFormatter.formatEnergyKwhParts(totals.gridImportKwh, locale),
+            value = totals.gridImportKwh,
+            color = GridColor,
+        ),
+        EnergyRow(
+            label = stringResource(R.string.dashboard_energy_consumption),
+            parts = DashboardFormatter.formatEnergyKwhParts(totals.consumptionKwh, locale),
+            value = totals.consumptionKwh,
+            color = ConsumptionColor,
+        ),
+    )
+    val rowStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = 17.sp,
+        lineHeight = 24.sp,
+    )
+    val shape = RoundedCornerShape(16.dp)
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .offset(y = (-24).dp)
-            .clickable(role = Role.Button, onClick = onToggle)
-            .padding(vertical = 4.dp),
+            .offset(y = (-70).dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = heading,
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Row {
-            Column(horizontalAlignment = Alignment.End) {
-                rows.forEach { (label, _) ->
-                    Text(
-                        text = "$label:",
-                        style = lineStyle,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = heading,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
+            )
+            Row {
+                Column(horizontalAlignment = Alignment.End) {
+                    rows.forEach { row ->
+                        Text(
+                            text = "${row.label}:",
+                            style = rowStyle,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    rows.forEach { row ->
+                        Text(
+                            text = row.parts?.whole ?: unavailable,
+                            style = rowStyle,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.Start) {
+                    rows.forEach { row ->
+                        Text(
+                            text = row.parts?.fraction.orEmpty(),
+                            style = rowStyle,
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    rows.forEach { row ->
+                        Box(
+                            modifier = Modifier.height(24.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            EnergyBar(
+                                fraction = DashboardFormatter.energyBarFraction(
+                                    row.value,
+                                    maxValue,
+                                ),
+                                color = row.color,
+                            )
+                        }
+                    }
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                rows.forEach { (_, parts) ->
-                    Text(
-                        text = parts?.whole ?: unavailable,
-                        style = lineStyle,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.Start) {
-                rows.forEach { (_, parts) ->
-                    Text(
-                        text = parts?.fraction.orEmpty(),
-                        style = lineStyle,
-                        textAlign = TextAlign.Start,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
+        }
+    }
+}
+
+private data class EnergyRow(
+    val label: String,
+    val parts: EnergyKwhParts?,
+    val value: Double?,
+    val color: Color,
+)
+
+@Composable
+private fun EnergyBar(
+    fraction: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        modifier = modifier
+            .width(56.dp)
+            .height(9.dp)
+            .clip(shape)
+            .background(color.copy(alpha = 0.16f)),
+    ) {
+        if (fraction > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(9.dp)
+                    .clip(shape)
+                    .background(color),
+            )
         }
     }
 }

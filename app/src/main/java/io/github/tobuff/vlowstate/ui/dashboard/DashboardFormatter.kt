@@ -165,6 +165,30 @@ object DashboardFormatter {
     }
 
     /**
+     * Vorzeichen der Batterieleistung für die Anzeige: `+` beim Laden,
+     * `-` beim Entladen; kleine Rundungsbeträge bis 0,5 W erhalten kein
+     * Vorzeichen. Bei ungültigem Wert `null`.
+     */
+    fun batteryPowerSign(value: Double?): String? {
+        if (value == null || !value.isFinite()) return null
+        return when {
+            value > 0.5 -> "+"
+            value < -0.5 -> "-"
+            else -> ""
+        }
+    }
+
+    /**
+     * Anteil (0–1) eines kWh-Werts für die horizontale Balkenanzeige,
+     * bezogen auf den größten gültigen Wert der angezeigten Zeilen.
+     */
+    fun energyBarFraction(value: Double?, scaleMax: Double?): Float {
+        if (value == null || !value.isFinite() || value <= 0.0) return 0f
+        if (scaleMax == null || !scaleMax.isFinite() || scaleMax <= 0.0) return 0f
+        return (value / scaleMax).toFloat().coerceIn(0f, 1f)
+    }
+
+    /**
      * Formatiert die optionale Batterietemperatur. Fehlt der Wert oder ist er
      * nicht verfügbar/ungültig, liefert die Funktion `null`; die Oberfläche
      * blendet die Temperatur dann vollständig aus.

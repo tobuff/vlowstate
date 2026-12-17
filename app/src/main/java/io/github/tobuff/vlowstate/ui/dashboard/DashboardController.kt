@@ -243,7 +243,13 @@ class DashboardController(
 
                 if (target == null) {
                     stopLiveSession()
-                    siteMetadata.value = SiteMetadata()
+                    // Im Hintergrund bleibt das zuletzt angezeigte Dashboard
+                    // erhalten; erst beim Verlassen des Dashboards wird die
+                    // Anlagenzuordnung geleert. Sonst würde das Entsperren zum
+                    // Anlagenauswahl-Bildschirm zurückführen.
+                    if (!dashboardVisible) {
+                        siteMetadata.value = SiteMetadata()
+                    }
                     return@withLock
                 }
 

@@ -72,8 +72,6 @@
 
     <string name="dashboard_value_unavailable">–</string>
     <string name="dashboard_syncing">Syncing…</string>
-    <string name="dashboard_battery_charging">Laden %1$s</string>
-    <string name="dashboard_battery_discharging">Entladen %1$s</string>
     <string name="dashboard_energy_since_midnight">Seit 0:00 Uhr</string>
     <string name="dashboard_energy_last_24h">In den letzten 24h</string>
     <string name="dashboard_energy_solar">Solarertrag</string>

@@ -63,9 +63,9 @@ private const val CENTER_SYMBOL_FRACTION = 0.16f
 private const val ARROW_MARGIN_FRACTION = 0.014f
 private const val ARROW_TIP_INSET_FRACTION = 0.02f
 
-private val PvColor = Color(0xFFE3A23B)
-private val GridColor = Color(0xFF6B7FD7)
-private val ConsumptionColor = Color(0xFF3E9A86)
+internal val PvColor = Color(0xFFE3A23B)
+internal val GridColor = Color(0xFF6B7FD7)
+internal val ConsumptionColor = Color(0xFF3E9A86)
 private val BatteryColor = Color(0xFF56A76B)
 private val BatteryWarningColor = Color(0xFFE38B2C)
 private val BatteryCriticalColor = Color(0xFFD64545)
@@ -313,11 +313,8 @@ private fun batteryPowerText(measurement: Measurement?, locale: Locale): String?
     if (!valid || value == null || !value.isFinite()) return null
     val absolute = measurement.copy(value = abs(value))
     val formatted = DashboardFormatter.formatValue(absolute, locale) ?: return null
-    return when {
-        value > 0.5 -> stringResource(R.string.dashboard_battery_charging, formatted)
-        value < -0.5 -> stringResource(R.string.dashboard_battery_discharging, formatted)
-        else -> formatted
-    }
+    val sign = DashboardFormatter.batteryPowerSign(value) ?: return null
+    return if (sign.isEmpty()) formatted else "$sign $formatted"
 }
 
 private fun tileColor(dataPoint: DataPoint): Color = when (dataPoint) {
