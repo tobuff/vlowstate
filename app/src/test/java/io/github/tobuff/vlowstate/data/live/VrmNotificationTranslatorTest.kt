@@ -102,7 +102,31 @@ class VrmNotificationTranslatorTest {
     }
 
     @Test
+    fun batteryPowerPreservesChargeAndDischargeSign() {
+        val topic = "N/$portalId/system/0/Dc/Battery/Power"
+        val charging = update(topic, """{"value":450.5}""")
+        assertEquals(DataPoint.BATTERY_POWER, charging.dataPoint)
+        assertEquals(MeasurementUnit.WATT, charging.unit)
+        assertEquals(450.5, charging.value!!, 0.0)
+        assertEquals(DataStatus.CURRENT, charging.status)
+        assertNull(charging.consumptionPhase)
+
+        val discharging = update(topic, """{"value":-325.0}""")
+        assertEquals(DataPoint.BATTERY_POWER, discharging.dataPoint)
+        assertEquals(-325.0, discharging.value!!, 0.0)
+        assertEquals(MeasurementUnit.WATT, discharging.unit)
+    }
+
+    @Test
     fun mapsAllObservedTopicFamiliesToExistingDataPointsAndUnits() {
+        val batteryPower = update(
+            "N/$portalId/system/0/Dc/Battery/Power",
+            """{"value":-120.0}""",
+        )
+        assertEquals(DataPoint.BATTERY_POWER, batteryPower.dataPoint)
+        assertEquals(MeasurementUnit.WATT, batteryPower.unit)
+        assertEquals(-120.0, batteryPower.value!!, 0.0)
+
         val pvAc = update("N/$portalId/pvinverter/20/Ac/Power", """{"value":0.0}""")
         assertEquals(DataPoint.PV_POWER, pvAc.dataPoint)
         assertEquals(MeasurementUnit.WATT, pvAc.unit)

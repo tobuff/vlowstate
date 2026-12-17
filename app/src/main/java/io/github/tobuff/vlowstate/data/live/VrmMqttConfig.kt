@@ -76,6 +76,7 @@ object VrmMqttConfig {
         require(isValidPortalId(portalId)) { "Ungültige Portal-ID" }
         return listOf(
             "N/$portalId/system/0/Dc/Battery/Soc",
+            "N/$portalId/system/0/Dc/Battery/Power",
             "N/$portalId/pvinverter/+/Ac/Power",
             "N/$portalId/system/0/Dc/Pv/Power",
             "N/$portalId/system/0/Ac/Consumption/+/Power",

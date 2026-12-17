@@ -66,21 +66,12 @@
     <string name="dashboard_site_unknown">Ausgewählte Anlage</string>
     <string name="dashboard_loading">Messwerte werden geladen …</string>
     <string name="dashboard_no_data">Noch keine Messwerte geladen.</string>
-    <string name="dashboard_never_updated">Zuletzt aktualisiert: noch nie</string>
-    <string name="dashboard_last_updated">Zuletzt aktualisiert: %1$s</string>
     <string name="dashboard_refresh">Jetzt aktualisieren</string>
     <string name="dashboard_refreshing">Wird aktualisiert …</string>
     <string name="dashboard_change_installation">Anlagen wechseln</string>
     <string name="dashboard_error_with_previous">Angezeigt werden die zuletzt erfolgreich geladenen Werte.</string>
     <string name="dashboard_error_no_site">Es ist keine Anlage ausgewählt. Bitte wähle eine Anlage aus.</string>
 
-    <string name="dashboard_label_soc">Batterie-Ladezustand</string>
-    <string name="dashboard_label_pv">PV-Leistung</string>
-    <string name="dashboard_label_consumption">Verbrauch</string>
-    <string name="dashboard_label_grid_import">Netzbezug (15 min)</string>
-    <string name="dashboard_label_grid_export">Netzeinspeisung (15 min)</string>
-    <string name="dashboard_label_grid_net">Netzleistung</string>
-    <string name="dashboard_grid_net_hint">Positiv = Bezug, negativ = Einspeisung</string>
     <string name="dashboard_live_connecting">Verbinde …</string>
     <string name="dashboard_live_live">Live</string>
     <string name="dashboard_live_reconnecting">Wiederverbindung …</string>
@@ -90,8 +81,8 @@
     <string name="dashboard_live_detail_unavailable">Daten nicht verfügbar: Die Live-Verbindung ist derzeit nicht erreichbar.</string>
     <string name="dashboard_live_detail_network">Keine Netzwerkverbindung. Wiederverbindung läuft automatisch.</string>
 
-    <string name="dashboard_value_unavailable">Nicht verfügbar</string>
-    <string name="dashboard_status_current">Aktuell</string>
-    <string name="dashboard_status_stale">Veraltet</string>
-    <string name="dashboard_status_unavailable">Nicht verfügbar</string>
+    <string name="dashboard_value_unavailable">–</string>
+    <string name="dashboard_syncing">Syncing…</string>
+    <string name="dashboard_battery_charging">Laden %1$s</string>
+    <string name="dashboard_battery_discharging">Entladen %1$s</string>
 </resources>

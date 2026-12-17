@@ -12,6 +12,18 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.floor
+
+/** Richtung des Energieflusses zwischen einem Außenbereich und der Mitte. */
+enum class DashboardFlowDirection {
+    NONE,
+    TOWARD_CENTER,
+    AWAY_FROM_CENTER,
+}
+
+/** Pfeile werden erst oberhalb dieses Betrags angezeigt (strikt größer). */
+const val ENERGY_FLOW_ARROW_MIN_WATTS: Double = 100.0
 
 /** Einheitliche Darstellungszustände für Messwerte im Dashboard. */
 enum class DashboardDisplayStatus {
@@ -44,6 +56,7 @@ object DashboardFormatter {
         if (!valid || value == null) return null
         val pattern = when (measurement.dataPoint) {
             DataPoint.BATTERY_SOC,
+            DataPoint.BATTERY_POWER,
             DataPoint.PV_POWER,
             DataPoint.CONSUMPTION,
             DataPoint.GRID_NET_POWER,
@@ -56,6 +69,52 @@ object DashboardFormatter {
         val format = DecimalFormat(pattern, DecimalFormatSymbols(locale))
         format.isGroupingUsed = true
         return "${format.format(value)} ${measurement.unit.symbol}"
+    }
+
+    /**
+     * Zahl der vollständig geladenen Sechstel-Balken (0–6). Ein Balken
+     * erscheint erst, wenn das entsprechende Sechstel vollständig geladen ist.
+     */
+    fun batteryBars(socPercent: Double?): Int {
+        if (socPercent == null || !socPercent.isFinite() || socPercent <= 0.0) return 0
+        if (socPercent >= 100.0) return 6
+        return floor(socPercent * 6.0 / 100.0).toInt().coerceIn(0, 6)
+    }
+
+    /**
+     * Bestimmt die Flussrichtung für einen Außenbereich. Positive Werte
+     * bedeuten: PV und Netz speisen in die Mitte ein, Verbrauch und Batterie
+     * (Laden) werden aus der Mitte versorgt. Bei höchstens 100 W Betrag oder
+     * nicht gültigem Wert erscheint kein Pfeil.
+     */
+    fun flowDirection(dataPoint: DataPoint, measurement: Measurement): DashboardFlowDirection {
+        val valid = measurement.status == DataStatus.CURRENT ||
+            measurement.status == DataStatus.STALE
+        val value = measurement.value
+        if (!valid || value == null || !value.isFinite()) return DashboardFlowDirection.NONE
+        if (abs(value) <= ENERGY_FLOW_ARROW_MIN_WATTS) return DashboardFlowDirection.NONE
+        return when (dataPoint) {
+            DataPoint.PV_POWER,
+            DataPoint.GRID_NET_POWER,
+            -> if (value > 0.0) {
+                DashboardFlowDirection.TOWARD_CENTER
+            } else {
+                DashboardFlowDirection.AWAY_FROM_CENTER
+            }
+
+            DataPoint.CONSUMPTION,
+            DataPoint.BATTERY_POWER,
+            -> if (value > 0.0) {
+                DashboardFlowDirection.AWAY_FROM_CENTER
+            } else {
+                DashboardFlowDirection.TOWARD_CENTER
+            }
+
+            DataPoint.BATTERY_SOC,
+            DataPoint.GRID_IMPORT_ENERGY,
+            DataPoint.GRID_EXPORT_ENERGY,
+            -> DashboardFlowDirection.NONE
+        }
     }
 
     fun formatTimestamp(epochMillis: Long, zoneId: ZoneId, locale: Locale): String =

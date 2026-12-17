@@ -55,6 +55,104 @@ class DashboardFormatterTest {
     }
 
     @Test
+    fun formatValue_batteryPowerUsesWattsWithSign() {
+        assertEquals(
+            "450 W",
+            DashboardFormatter.formatValue(measurement(DataPoint.BATTERY_POWER, 450.0), locale),
+        )
+        assertEquals(
+            "-325 W",
+            DashboardFormatter.formatValue(measurement(DataPoint.BATTERY_POWER, -325.4), locale),
+        )
+    }
+
+    @Test
+    fun batteryBars_onlyCountFullyChargedSixths() {
+        assertEquals(0, DashboardFormatter.batteryBars(null))
+        assertEquals(0, DashboardFormatter.batteryBars(0.0))
+        assertEquals(0, DashboardFormatter.batteryBars(16.6))
+        assertEquals(1, DashboardFormatter.batteryBars(16.7))
+        assertEquals(1, DashboardFormatter.batteryBars(33.2))
+        assertEquals(2, DashboardFormatter.batteryBars(33.4))
+        assertEquals(4, DashboardFormatter.batteryBars(71.0))
+        assertEquals(5, DashboardFormatter.batteryBars(99.9))
+        assertEquals(6, DashboardFormatter.batteryBars(100.0))
+        assertEquals(0, DashboardFormatter.batteryBars(-5.0))
+    }
+
+    @Test
+    fun flowDirection_usesSignAndShowsArrowsOnlyAbove100Watts() {
+        assertEquals(
+            DashboardFlowDirection.NONE,
+            DashboardFormatter.flowDirection(
+                DataPoint.PV_POWER,
+                measurement(DataPoint.PV_POWER, 100.0),
+            ),
+        )
+        assertEquals(
+            DashboardFlowDirection.TOWARD_CENTER,
+            DashboardFormatter.flowDirection(
+                DataPoint.PV_POWER,
+                measurement(DataPoint.PV_POWER, 100.5),
+            ),
+        )
+        assertEquals(
+            DashboardFlowDirection.TOWARD_CENTER,
+            DashboardFormatter.flowDirection(
+                DataPoint.GRID_NET_POWER,
+                measurement(DataPoint.GRID_NET_POWER, 120.0),
+            ),
+        )
+        assertEquals(
+            DashboardFlowDirection.AWAY_FROM_CENTER,
+            DashboardFormatter.flowDirection(
+                DataPoint.GRID_NET_POWER,
+                measurement(DataPoint.GRID_NET_POWER, -120.0),
+            ),
+        )
+        assertEquals(
+            DashboardFlowDirection.AWAY_FROM_CENTER,
+            DashboardFormatter.flowDirection(
+                DataPoint.CONSUMPTION,
+                measurement(DataPoint.CONSUMPTION, 250.0),
+            ),
+        )
+        assertEquals(
+            DashboardFlowDirection.AWAY_FROM_CENTER,
+            DashboardFormatter.flowDirection(
+                DataPoint.BATTERY_POWER,
+                measurement(DataPoint.BATTERY_POWER, 450.0),
+            ),
+        )
+        assertEquals(
+            DashboardFlowDirection.TOWARD_CENTER,
+            DashboardFormatter.flowDirection(
+                DataPoint.BATTERY_POWER,
+                measurement(DataPoint.BATTERY_POWER, -450.0),
+            ),
+        )
+        assertEquals(
+            DashboardFlowDirection.NONE,
+            DashboardFormatter.flowDirection(
+                DataPoint.BATTERY_POWER,
+                measurement(DataPoint.BATTERY_POWER, -100.0),
+            ),
+        )
+    }
+
+    @Test
+    fun flowDirection_unavailableValueShowsNoArrow() {
+        val unavailable = Measurement.unavailable(
+            DataPoint.BATTERY_POWER,
+            MeasurementKind.CURRENT,
+        )
+        assertEquals(
+            DashboardFlowDirection.NONE,
+            DashboardFormatter.flowDirection(DataPoint.BATTERY_POWER, unavailable),
+        )
+    }
+
+    @Test
     fun formatValue_netPowerKeepsNegativeSign() {
         assertEquals(
             "-83 W",

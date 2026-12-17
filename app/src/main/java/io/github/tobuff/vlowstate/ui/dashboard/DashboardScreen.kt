@@ -10,11 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,9 +32,6 @@ import androidx.compose.ui.unit.dp
 import io.github.tobuff.vlowstate.R
 import io.github.tobuff.vlowstate.data.live.LiveConnectionError
 import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadError
-import io.github.tobuff.vlowstate.domain.model.DataPoint
-import io.github.tobuff.vlowstate.domain.model.Measurement
-import java.time.ZoneId
 import java.util.Locale
 
 @Composable
@@ -51,7 +48,6 @@ fun DashboardApp(
     }
 
     val locale = Locale.getDefault()
-    val zoneId = ZoneId.systemDefault()
 
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
         Column(
@@ -59,32 +55,27 @@ fun DashboardApp(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineLarge,
-            )
-            Text(
-                text = stringResource(R.string.dashboard_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.alignByBaseline(),
+                )
+                Text(
+                    text = stringResource(R.string.dashboard_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.alignByBaseline(),
+                )
+            }
             Text(
                 text = state.siteName ?: stringResource(R.string.dashboard_site_unknown),
                 style = MaterialTheme.typography.titleMedium,
             )
             ConnectionStatusCard(connection = state.connection)
-            Text(
-                text = state.lastUpdatedAt?.let { updatedAt ->
-                    stringResource(
-                        R.string.dashboard_last_updated,
-                        DashboardFormatter.formatTimestamp(updatedAt.epochMillis, zoneId, locale),
-                    )
-                } ?: stringResource(R.string.dashboard_never_updated),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             val error = state.error
             if (error != null) {
@@ -108,35 +99,13 @@ fun DashboardApp(
                     System.currentTimeMillis(),
                     current.freshnessMaxAgeMillis,
                 )
-                val measurements = snapshot.measurements()
-                MeasurementTile(
-                    dataPoint = DataPoint.PV_POWER,
-                    measurement = measurements.getValue(DataPoint.PV_POWER),
+                EnergyDashboard(
+                    measurements = snapshot.measurements(),
                     locale = locale,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    MeasurementTile(
-                        dataPoint = DataPoint.GRID_NET_POWER,
-                        measurement = measurements.getValue(DataPoint.GRID_NET_POWER),
-                        locale = locale,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MeasurementTile(
-                        dataPoint = DataPoint.CONSUMPTION,
-                        measurement = measurements.getValue(DataPoint.CONSUMPTION),
-                        locale = locale,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                MeasurementTile(
-                    dataPoint = DataPoint.BATTERY_SOC,
-                    measurement = measurements.getValue(DataPoint.BATTERY_SOC),
-                    locale = locale,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .widthIn(max = 420.dp)
+                        .fillMaxWidth(),
                 )
             } else if (state.isLoading) {
                 Row(
@@ -224,73 +193,6 @@ private fun ConnectionStatusCard(connection: DashboardConnectionUi) {
     }
 }
 
-@Composable
-private fun MeasurementTile(
-    dataPoint: DataPoint,
-    measurement: Measurement,
-    locale: Locale,
-    modifier: Modifier = Modifier,
-) {
-    val displayStatus = DashboardFormatter.displayStatus(measurement.status)
-    val valueText = DashboardFormatter.formatValue(measurement, locale)
-    Card(modifier = modifier) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = stringResource(dataPoint.labelRes()),
-                style = MaterialTheme.typography.labelLarge,
-            )
-            Text(
-                text = valueText ?: stringResource(R.string.dashboard_value_unavailable),
-                style = MaterialTheme.typography.headlineMedium,
-                color = when (displayStatus) {
-                    DashboardDisplayStatus.CURRENT -> MaterialTheme.colorScheme.onSurface
-                    DashboardDisplayStatus.STALE,
-                    DashboardDisplayStatus.UNAVAILABLE,
-                    -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-            StatusBadge(displayStatus)
-            if (dataPoint == DataPoint.GRID_NET_POWER) {
-                Text(
-                    text = stringResource(R.string.dashboard_grid_net_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatusBadge(status: DashboardDisplayStatus) {
-    val containerColor = when (status) {
-        DashboardDisplayStatus.CURRENT -> MaterialTheme.colorScheme.primaryContainer
-        DashboardDisplayStatus.STALE -> MaterialTheme.colorScheme.tertiaryContainer
-        DashboardDisplayStatus.UNAVAILABLE -> MaterialTheme.colorScheme.surfaceVariant
-    }
-    val contentColor = when (status) {
-        DashboardDisplayStatus.CURRENT -> MaterialTheme.colorScheme.onPrimaryContainer
-        DashboardDisplayStatus.STALE -> MaterialTheme.colorScheme.onTertiaryContainer
-        DashboardDisplayStatus.UNAVAILABLE -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(
-        color = containerColor,
-        shape = RoundedCornerShape(6.dp),
-    ) {
-        Text(
-            text = stringResource(status.labelRes()),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = contentColor,
-        )
-    }
-}
-
 @StringRes
 private fun DashboardConnectionStatus.labelRes(): Int = when (this) {
     DashboardConnectionStatus.CONNECTING -> R.string.dashboard_live_connecting
@@ -321,23 +223,6 @@ private fun DashboardConnectionUi.detailRes(): Int? = when {
         error == LiveConnectionError.TLS_FAILURE
     -> R.string.dashboard_live_detail_unavailable
     else -> null
-}
-
-@StringRes
-private fun DashboardDisplayStatus.labelRes(): Int = when (this) {
-    DashboardDisplayStatus.CURRENT -> R.string.dashboard_status_current
-    DashboardDisplayStatus.STALE -> R.string.dashboard_status_stale
-    DashboardDisplayStatus.UNAVAILABLE -> R.string.dashboard_status_unavailable
-}
-
-@StringRes
-private fun DataPoint.labelRes(): Int = when (this) {
-    DataPoint.BATTERY_SOC -> R.string.dashboard_label_soc
-    DataPoint.PV_POWER -> R.string.dashboard_label_pv
-    DataPoint.CONSUMPTION -> R.string.dashboard_label_consumption
-    DataPoint.GRID_IMPORT_ENERGY -> R.string.dashboard_label_grid_import
-    DataPoint.GRID_EXPORT_ENERGY -> R.string.dashboard_label_grid_export
-    DataPoint.GRID_NET_POWER -> R.string.dashboard_label_grid_net
 }
 
 @StringRes

@@ -69,12 +69,17 @@ enum class MeasurementSource {
  *   behafteter Netto-Netzfluss in W (positiv = Bezug, negativ = Einspeisung).
  *   Dies ist ausdrücklich kein reiner Netzbezug und wird nicht in
  *   [GRID_IMPORT_ENERGY] umgerechnet.
+ * - [BATTERY_POWER] (`system/0/Dc/Battery/Power`, MQTT): vorzeichenbehaftete
+ *   Batterieleistung in W (positiv = Laden, negativ = Entladen). Für diesen
+ *   Punkt ist kein REST-Code live bestätigt; er wird nur aus MQTT-Live
+ *   gespeist.
  */
 enum class DataPoint(
     val unit: MeasurementUnit,
     val apiCodes: List<String>,
 ) {
     BATTERY_SOC(MeasurementUnit.PERCENT, listOf("bs")),
+    BATTERY_POWER(MeasurementUnit.WATT, emptyList()),
     PV_POWER(MeasurementUnit.WATT, listOf("solar_yield", "Pdc")),
     CONSUMPTION(MeasurementUnit.WATT, listOf("consumption", "ac_loads")),
     GRID_IMPORT_ENERGY(MeasurementUnit.KILOWATT_HOUR, listOf("grid_history_from")),
