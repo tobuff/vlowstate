@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -55,8 +56,8 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-private const val OUTER_TILE_FRACTION = 0.285f
-private const val CENTER_SYMBOL_FRACTION = 0.20f
+private const val OUTER_TILE_FRACTION = 0.33f
+private const val CENTER_SYMBOL_FRACTION = 0.16f
 private const val ARROW_MARGIN_FRACTION = 0.014f
 
 private val PvColor = Color(0xFFE3A23B)
@@ -176,59 +177,99 @@ private fun FlowTile(
         contentAlignment = Alignment.Center,
     ) {
         Circle3D(color = color, modifier = Modifier.matchParentSize())
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp),
-            modifier = Modifier.padding(horizontal = 8.dp),
-        ) {
-            if (dataPoint == DataPoint.BATTERY_SOC) {
-                BatteryIcon(
-                    filledBars = DashboardFormatter.batteryBars(measurement.value),
-                    color = color,
-                    modifier = Modifier.size(size * 0.33f),
-                )
-            } else {
+        if (dataPoint == DataPoint.BATTERY_SOC) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = 6.dp,
+                        end = 6.dp,
+                        top = size * 0.12f,
+                        bottom = size * 0.09f,
+                    ),
+            ) {
+                if (secondaryText != null) {
+                    Text(
+                        text = secondaryText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    BatteryIcon(
+                        filledBars = DashboardFormatter.batteryBars(measurement.value),
+                        color = color,
+                        modifier = Modifier.size(size * 0.26f),
+                    )
+                    FlowValueText(valueText)
+                }
+                if (syncing) {
+                    FlowSyncingText(
+                        color = color,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        } else {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+                modifier = Modifier.padding(horizontal = 6.dp),
+            ) {
                 DataPointIcon(
                     dataPoint = dataPoint,
                     color = color,
                     modifier = Modifier.size(size * 0.33f),
                 )
-            }
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.titleMedium,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            if (secondaryText != null) {
-                Text(
-                    text = secondaryText,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            if (syncing) {
-                Text(
-                    text = stringResource(R.string.dashboard_syncing),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
-                    color = color,
-                    maxLines = 1,
-                    textAlign = TextAlign.Center,
-                )
+                FlowValueText(valueText)
+                if (syncing) {
+                    FlowSyncingText(color = color)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun FlowValueText(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        fontSize = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun FlowSyncingText(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = stringResource(R.string.dashboard_syncing),
+        style = MaterialTheme.typography.labelSmall,
+        fontSize = 11.sp,
+        color = color,
+        maxLines = 1,
+        textAlign = TextAlign.Center,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -361,21 +402,10 @@ private fun DrawScope.drawFlowArrow(
     val length = kotlin.math.sqrt(delta.x * delta.x + delta.y * delta.y)
     if (length <= 0f) return
     val unit = Offset(delta.x / length, delta.y / length)
-    val headLength = minOf(length * 0.45f, size.width * 0.04f)
-    val headHalfWidth = headLength * 0.58f
-    val lineEnd = Offset(
-        end.x - unit.x * headLength * 0.72f,
-        end.y - unit.y * headLength * 0.72f,
-    )
+    val headLength = minOf(length * 0.55f, size.width * 0.05f)
+    val headHalfWidth = headLength * 0.62f
     val alpha = (0.45f + 0.55f * pulse).coerceIn(0f, 1f)
     val arrowColor = color.copy(alpha = 0.9f * alpha)
-    drawLine(
-        color = arrowColor,
-        start = start,
-        end = lineEnd,
-        strokeWidth = size.width * 0.012f,
-        cap = StrokeCap.Round,
-    )
     val normal = Offset(-unit.y, unit.x)
     val base = Offset(
         end.x - unit.x * headLength,

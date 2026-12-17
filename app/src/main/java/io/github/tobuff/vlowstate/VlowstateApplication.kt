@@ -11,6 +11,7 @@ import io.github.tobuff.vlowstate.data.live.AndroidNetworkMonitor
 import io.github.tobuff.vlowstate.data.live.ForegroundLiveCoordinator
 import io.github.tobuff.vlowstate.data.live.LiveSnapshotRefresher
 import io.github.tobuff.vlowstate.data.live.PahoVrmMqttTransport
+import io.github.tobuff.vlowstate.data.live.VrmMqttConfig
 import io.github.tobuff.vlowstate.data.live.VrmMqttTls
 import io.github.tobuff.vlowstate.data.live.VrmRestLiveConnectionResolver
 import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadResult
@@ -79,10 +80,11 @@ class VlowstateApplication : Application() {
                 measurementRepository.refresh(siteId) is MeasurementLoadResult.Success
             },
             sslSocketFactory = VrmMqttTls.createSocketFactoryFromResource(applicationContext),
-            onLiveUpdate = { siteId, update ->
-                measurementRepository.applyLiveUpdates(siteId, listOf(update))
+            onLiveUpdates = { siteId, updates ->
+                measurementRepository.applyLiveUpdates(siteId, updates)
             },
             networkMonitor = AndroidNetworkMonitor(applicationContext),
+            updateBatchWindowMillis = VrmMqttConfig.MQTT_UPDATE_BATCH_WINDOW_MILLIS,
         )
     }
 

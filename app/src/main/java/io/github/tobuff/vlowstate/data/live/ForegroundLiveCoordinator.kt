@@ -93,15 +93,23 @@ class ForegroundLiveCoordinator(
     private val delayMillis: suspend (Long) -> Unit = { delay(it) },
     private val keepAliveIntervalMillis: Long = VrmMqttConfig.KEEPALIVE_INTERVAL_MILLIS,
     private val keepAliveWait: suspend (Long) -> Unit = { delay(it) },
-    private val onLiveUpdate: (siteId: Long, update: LiveMeasurementUpdate) -> Unit = { _, _ -> },
+    private val onLiveUpdates: (siteId: Long, updates: List<LiveMeasurementUpdate>) -> Unit =
+        { _, _ -> },
     private val networkMonitor: NetworkMonitor? = null,
+    private val updateBatchWindowMillis: Long = 0L,
+    private val updateBatchWait: suspend (Long) -> Unit = { delay(it) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : LiveSession {
     init {
         require(keepAliveIntervalMillis > 0L) { "Keepalive-Intervall muss positiv sein" }
+        require(updateBatchWindowMillis >= 0L) { "Sammelfenster darf nicht negativ sein" }
     }
 
     private val controlMutex = Mutex()
+    private val batchLock = Any()
+    private val pendingUpdates = ArrayList<LiveMeasurementUpdate>()
+    private var batchFlushJob: Job? = null
+    private var batchGeneration: Long = 0L
 
     private val _state = MutableStateFlow(LiveConnectionState())
     override val state: StateFlow<LiveConnectionState> = _state.asStateFlow()
@@ -206,6 +214,7 @@ class ForegroundLiveCoordinator(
 
     private suspend fun stopSessionLocked(stopMonitor: Boolean) {
         generation++
+        clearBatch(generation)
         val job = sessionJob
         sessionJob = null
         if (job != null) {
@@ -580,11 +589,67 @@ class ForegroundLiveCoordinator(
         val receivedAt = Timestamp.fromMillis(clock())
         val translation = translator.translate(portalId, topic, payload, receivedAt)
         if (translation is VrmNotificationTranslation.Update) {
-            try {
-                onLiveUpdate(siteId, translation.update)
-            } catch (e: Exception) {
-                // Ein Fehler der Update-Senke darf den MQTT-Callback nicht stören.
+            if (updateBatchWindowMillis == 0L) {
+                deliverUpdates(siteId, listOf(translation.update))
+            } else {
+                enqueueUpdate(siteId, translation.update, sessionGeneration)
             }
+        }
+    }
+
+    private fun enqueueUpdate(
+        siteId: Long,
+        update: LiveMeasurementUpdate,
+        sessionGeneration: Long,
+    ) {
+        synchronized(batchLock) {
+            if (batchGeneration != sessionGeneration) {
+                pendingUpdates.clear()
+                batchFlushJob?.cancel()
+                batchFlushJob = null
+                batchGeneration = sessionGeneration
+            }
+            pendingUpdates.add(update)
+            if (batchFlushJob?.isActive != true) {
+                batchFlushJob = scope.launch {
+                    updateBatchWait(updateBatchWindowMillis)
+                    flushBatch(siteId, sessionGeneration)
+                }
+            }
+        }
+    }
+
+    private fun flushBatch(siteId: Long, sessionGeneration: Long) {
+        val updates = synchronized(batchLock) {
+            if (batchGeneration != sessionGeneration) return
+            batchFlushJob = null
+            if (generation != sessionGeneration) {
+                pendingUpdates.clear()
+                return
+            }
+            val copy = pendingUpdates.toList()
+            pendingUpdates.clear()
+            copy
+        }
+        if (updates.isNotEmpty()) {
+            deliverUpdates(siteId, updates)
+        }
+    }
+
+    private fun clearBatch(currentGeneration: Long) {
+        synchronized(batchLock) {
+            batchFlushJob?.cancel()
+            batchFlushJob = null
+            pendingUpdates.clear()
+            batchGeneration = currentGeneration
+        }
+    }
+
+    private fun deliverUpdates(siteId: Long, updates: List<LiveMeasurementUpdate>) {
+        try {
+            onLiveUpdates(siteId, updates)
+        } catch (e: Exception) {
+            // Ein Fehler der Update-Senke darf den MQTT-Callback nicht stören.
         }
     }
 }

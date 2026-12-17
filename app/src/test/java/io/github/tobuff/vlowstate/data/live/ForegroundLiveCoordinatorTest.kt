@@ -153,6 +153,7 @@ class ForegroundLiveCoordinatorTest {
         val tokenRepository: TokenRepository,
         fixedNow: Long,
         sslSocketFactory: SSLSocketFactory,
+        updateBatchWindowMillis: Long = 0L,
         val resolver: FakeResolver = FakeResolver(),
         val transport: FakeTransport = FakeTransport(),
         val snapshot: FakeSnapshotRefresher = FakeSnapshotRefresher(),
@@ -161,6 +162,8 @@ class ForegroundLiveCoordinatorTest {
         val delays = CopyOnWriteArrayList<Long>()
         val updateSites = CopyOnWriteArrayList<Long>()
         val updates = CopyOnWriteArrayList<LiveMeasurementUpdate>()
+        val batches = CopyOnWriteArrayList<List<LiveMeasurementUpdate>>()
+        val batchWaits = CopyOnWriteArrayList<Long>()
         val keepAliveWaits = CopyOnWriteArrayList<Long>()
         val keepAliveTicks = Channel<Unit>(Channel.UNLIMITED)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -170,6 +173,9 @@ class ForegroundLiveCoordinatorTest {
 
         @Volatile
         var delayGate: CompletableDeferred<Unit>? = null
+
+        @Volatile
+        var batchGate: CompletableDeferred<Unit>? = null
 
         val coordinator: ForegroundLiveCoordinator = ForegroundLiveCoordinator(
             tokenRepository = tokenRepository,
@@ -187,23 +193,33 @@ class ForegroundLiveCoordinatorTest {
                 keepAliveWaits.add(millis)
                 keepAliveTicks.receive()
             },
-            onLiveUpdate = { siteId, update ->
-                updateSites.add(siteId)
-                updates.add(update)
+            onLiveUpdates = { siteId, batch ->
+                batches.add(batch)
+                batch.forEach { update ->
+                    updateSites.add(siteId)
+                    updates.add(update)
+                }
             },
             networkMonitor = networkMonitor,
+            updateBatchWindowMillis = updateBatchWindowMillis,
+            updateBatchWait = { millis ->
+                batchWaits.add(millis)
+                batchGate?.await()
+            },
             scope = scope,
         )
     }
 
     private fun withFixture(
         tokenRepository: TokenRepository = tokenRepository(),
+        updateBatchWindowMillis: Long = 0L,
         block: suspend (Fixture) -> Unit,
     ) = runBlocking {
         val fixture = Fixture(
             tokenRepository = tokenRepository,
             fixedNow = fixedNow,
             sslSocketFactory = testSslSocketFactory,
+            updateBatchWindowMillis = updateBatchWindowMillis,
         )
         try {
             block(fixture)
@@ -779,6 +795,36 @@ class ForegroundLiveCoordinatorTest {
         )
         assertEquals(listOf(1000L), fixture.delays.toList())
     }
+
+    @Test
+    fun consumptionPhaseUpdatesAreCoalescedIntoOneBatch() =
+        withFixture(updateBatchWindowMillis = 150L) { fixture ->
+            fixture.batchGate = CompletableDeferred()
+            fixture.coordinator.start(101L)
+            fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+
+            fixture.transport.emit(
+                "N/$portalId/system/0/Ac/Consumption/L1/Power",
+                """{"value":100.0}""",
+            )
+            fixture.transport.emit(
+                "N/$portalId/system/0/Ac/Consumption/L2/Power",
+                """{"value":200.0}""",
+            )
+            fixture.transport.emit(
+                "N/$portalId/system/0/Ac/Consumption/L3/Power",
+                """{"value":300.0}""",
+            )
+            assertTrue(fixture.batches.isEmpty())
+            assertEquals(listOf(150L), fixture.batchWaits.toList())
+
+            fixture.batchGate!!.complete(Unit)
+            awaitCondition { fixture.batches.size == 1 }
+            val batch = fixture.batches.single()
+            assertEquals(listOf("L1", "L2", "L3"), batch.map { it.consumptionPhase })
+            assertEquals(listOf(100.0, 200.0, 300.0), batch.map { it.value })
+            assertEquals(3, fixture.updates.size)
+        }
 
     @Test
     fun silenceTriggersFullRepublishOnNextKeepAliveThenReturnsToSuppress() = withFixture { fixture ->

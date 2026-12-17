@@ -23,6 +23,13 @@ object VrmMqttConfig {
     const val DISCONNECT_TIMEOUT_MILLIS: Long = 1000L
     const val MQTT_QOS: Int = 0
 
+    /**
+     * Kurzes Sammelfenster für eingehende MQTT-Updates. Phasenwerte des
+     * Verbrauchs (L1–L3) treffen kurz nacheinander ein und werden gemeinsam
+     * an das Repository gegeben, damit keine Zwischensummen aufblitzen.
+     */
+    const val MQTT_UPDATE_BATCH_WINDOW_MILLIS: Long = 150L
+
     const val BACKOFF_INITIAL_MILLIS: Long = 1000L
     const val BACKOFF_FACTOR: Double = 2.0
     const val BACKOFF_MAX_MILLIS: Long = 60_000L
