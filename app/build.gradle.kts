@@ -11,6 +11,11 @@ plugins {
 android {
     namespace = "io.github.tobuff.vlowstate"
     compileSdk = 35
+    // Build-Tools 34.0.0: AGP-8.7-Standard und laut F-Droid-Doku die letzte
+    // apksigner-Version, deren Signaturen sich mit apksigcopier zuverlässig
+    // auf F-Droid-Nachbauten übertragen lassen (35.0.0 ist dafür bekannt
+    // problematisch zu sein).
+    buildToolsVersion = "34.0.0"
 
     defaultConfig {
         applicationId = "io.github.tobuff.vlowstate"
@@ -43,6 +48,13 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             isPseudoLocalesEnabled = false
+            // Keine VCS-Metadaten (Commit/Revision) im APK: macht den Build
+            // unabhängig vom Vorhandensein eines .git-Verzeichnisses und vom
+            // Auscheckpfad, damit Clean-Checkout und Quellarchiv-Nachbau
+            // bitgenau übereinstimmen.
+            vcsInfo {
+                include = false
+            }
             signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -84,6 +96,7 @@ android {
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
 

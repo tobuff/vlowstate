@@ -18,6 +18,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -30,6 +35,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
@@ -40,11 +46,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.tobuff.vlowstate.R
 import io.github.tobuff.vlowstate.domain.model.DataPoint
 import io.github.tobuff.vlowstate.domain.model.DataStatus
 import io.github.tobuff.vlowstate.domain.model.Measurement
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -53,6 +64,32 @@ private const val OUTER_TILE_FRACTION = 0.33f
 private const val CENTER_SYMBOL_FRACTION = 0.16f
 private const val ARROW_MARGIN_FRACTION = 0.014f
 private const val ARROW_TIP_INSET_FRACTION = 0.02f
+
+// Die Dashboard-Animation läuft bewusst mit 10 statt 60 Aktualisierungen pro
+// Sekunde (100 ms statt ~16 ms) und pausiert im Hintergrund. Das senkt die
+// CPU-Last deutlich, ohne auf die sanfte Pulsbewegung zu verzichten.
+internal const val DASHBOARD_PULSE_FRAME_DELAY_MS = 100L
+private const val CENTER_PULSE_PERIOD_MS = 1_800L
+private const val ARROW_PULSE_PERIOD_MS = 1_400L
+private const val CENTER_PULSE_MIN_SCALE = 0.94f
+private const val CENTER_PULSE_SCALE_RANGE = 0.12f
+private const val ARROW_PULSE_MIN_ALPHA = 0.45f
+private const val ARROW_PULSE_ALPHA_RANGE = 0.55f
+private const val ARROW_BASE_ALPHA = 0.9f
+
+internal fun pulseWave(elapsedMillis: Long, periodMillis: Long): Float {
+    if (periodMillis <= 0L) return 0f
+    val phase = Math.floorMod(elapsedMillis, periodMillis).toDouble() / periodMillis.toDouble()
+    return ((1.0 - cos(2.0 * Math.PI * phase)) / 2.0).toFloat().coerceIn(0f, 1f)
+}
+
+internal fun centerPulseScale(elapsedMillis: Long): Float =
+    CENTER_PULSE_MIN_SCALE +
+        CENTER_PULSE_SCALE_RANGE * pulseWave(elapsedMillis, CENTER_PULSE_PERIOD_MS)
+
+internal fun arrowPulseAlpha(elapsedMillis: Long): Float =
+    ARROW_PULSE_MIN_ALPHA +
+        ARROW_PULSE_ALPHA_RANGE * pulseWave(elapsedMillis, ARROW_PULSE_PERIOD_MS)
 
 internal val PvColor = Color(0xFFE3A23B)
 internal val GridColor = Color(0xFF6B7FD7)
@@ -68,12 +105,50 @@ internal fun EnergyDashboard(
     locale: Locale,
     modifier: Modifier = Modifier,
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val pulseActive = remember(lifecycleOwner) {
+        mutableStateOf(
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        )
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> pulseActive.value = true
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP,
+                -> pulseActive.value = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        pulseActive.value = lifecycleOwner.lifecycle.currentState.isAtLeast(
+            Lifecycle.State.RESUMED,
+        )
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+    val pulseMillis = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(pulseActive.value) {
+        if (!pulseActive.value) return@LaunchedEffect
+        while (isActive) {
+            delay(DASHBOARD_PULSE_FRAME_DELAY_MS)
+            pulseMillis.longValue += DASHBOARD_PULSE_FRAME_DELAY_MS
+        }
+    }
+
     BoxWithConstraints(modifier.aspectRatio(1f)) {
         val outerSize = maxWidth * OUTER_TILE_FRACTION
         val centerSize = maxWidth * CENTER_SYMBOL_FRACTION
 
+        // Der Zustand wird erst im Draw-/Layer-Lambda gelesen, daher löst die
+        // Animation keine Recomposition des gesamten Dashboards aus.
         Canvas(modifier = Modifier.matchParentSize()) {
-            drawFlowArrows(measurements = measurements)
+            drawFlowArrows(
+                measurements = measurements,
+                elapsedMillis = pulseMillis.longValue,
+            )
         }
 
         FlowTile(
@@ -110,7 +185,12 @@ internal fun EnergyDashboard(
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
-                .size(centerSize),
+                .size(centerSize)
+                .graphicsLayer {
+                    val scale = centerPulseScale(pulseMillis.longValue)
+                    scaleX = scale
+                    scaleY = scale
+                },
         ) {
             Circle3D(color = CenterBlue, modifier = Modifier.matchParentSize())
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -329,7 +409,9 @@ private fun Circle3D(color: Color, modifier: Modifier = Modifier) {
 
 private fun DrawScope.drawFlowArrows(
     measurements: Map<DataPoint, Measurement>,
+    elapsedMillis: Long,
 ) {
+    val arrowAlpha = arrowPulseAlpha(elapsedMillis)
     val width = size.width
     val height = size.height
     val centerX = width / 2f
@@ -344,6 +426,7 @@ private fun DrawScope.drawFlowArrows(
         outerEdge = Offset(centerX, outerPx + margin),
         centerEdge = Offset(centerX, centerY - centerPx / 2f - margin),
         color = PvColor,
+        arrowAlpha = arrowAlpha,
     )
     drawFlowArrow(
         measurement = measurements.getValue(DataPoint.GRID_NET_POWER),
@@ -351,6 +434,7 @@ private fun DrawScope.drawFlowArrows(
         outerEdge = Offset(outerPx + margin, centerY),
         centerEdge = Offset(centerX - centerPx / 2f - margin, centerY),
         color = GridColor,
+        arrowAlpha = arrowAlpha,
     )
     drawFlowArrow(
         measurement = measurements.getValue(DataPoint.CONSUMPTION),
@@ -358,6 +442,7 @@ private fun DrawScope.drawFlowArrows(
         outerEdge = Offset(width - outerPx - margin, centerY),
         centerEdge = Offset(centerX + centerPx / 2f + margin, centerY),
         color = ConsumptionColor,
+        arrowAlpha = arrowAlpha,
     )
     drawFlowArrow(
         measurement = measurements.getValue(DataPoint.BATTERY_POWER),
@@ -365,6 +450,7 @@ private fun DrawScope.drawFlowArrows(
         outerEdge = Offset(centerX, height - outerPx - margin),
         centerEdge = Offset(centerX, centerY + centerPx / 2f + margin),
         color = BatteryColor,
+        arrowAlpha = arrowAlpha,
     )
 }
 
@@ -374,6 +460,7 @@ private fun DrawScope.drawFlowArrow(
     outerEdge: Offset,
     centerEdge: Offset,
     color: Color,
+    arrowAlpha: Float,
 ) {
     val direction = DashboardFormatter.flowDirection(dataPoint, measurement)
     if (direction == DashboardFlowDirection.NONE) return
@@ -398,7 +485,7 @@ private fun DrawScope.drawFlowArrow(
     val flankLength = minOf(length * 0.5f, size.width * 0.05f)
     val halfWidth = flankLength * 0.55f
     val notchDepth = flankLength * 0.42f
-    val arrowColor = color.copy(alpha = 0.85f)
+    val arrowColor = color.copy(alpha = ARROW_BASE_ALPHA * arrowAlpha)
     val normal = Offset(-unit.y, unit.x)
     val leftWing = Offset(
         tip.x - unit.x * flankLength + normal.x * halfWidth,

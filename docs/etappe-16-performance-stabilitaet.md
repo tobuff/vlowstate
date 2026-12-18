@@ -81,4 +81,17 @@ Nur-Lese-Grenze, die ereignisgesteuerte Live-Aktualisierung oder die
 - **Lint: 0 Errors, 16 bekannte Warnungen** (Versionshinweise AGP/Compose/Activity/Glance/WorkManager, `MissingApplicationIcon`).
 - Debug-APK: 12.967.512 Bytes (ca. 12,4 MiB).
 - Ein zuvor timing-anfälliger bestehender Controller-Test wurde auf den asynchronen UI-Zustand synchronisiert.
-- Kein Live-Broker-/Anlagentest, keine visuelle Geräteprüfung; das echte Token und die echte Anlage wurden nicht verwendet.
+- Kein Live-Broker-/Anlagentest, keine visuelle Geräteprüfung; das echte Token
+  und die echte Anlage wurden nicht verwendet.
+
+## Nachtrag Etappe 18 (18. Dezember 2026)
+
+- Auf Wunsch wurde die Pulsanimation des Mittelkreises und der Fluss-Pfeile
+  wieder eingebaut, jetzt aber ressourcenschonend: 10 statt 60
+  Aktualisierungen pro Sekunde (100 ms), Pause bei `ON_PAUSE`/`ON_STOP` und
+  Zustandslesen erst im Draw-/Layer-Lambda (keine Recomposition des
+  Dashboards). Die erwartete Reduktion der Neuzeichnungen beträgt damit etwa
+  Faktor 6; eine reale CPU-Messung auf einem Gerät bleibt mangels Gerät offen.
+  Die übrigen Maßnahmen aus Etappe 16 (kein REST-Polling, ein Zustandsfluss,
+  keine Zusatzbibliotheken außer der bereits transitiv vorhandenen
+  `lifecycle-runtime-compose`) bleiben bestehen.

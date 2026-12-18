@@ -1,0 +1,1 @@
+Nur-Lese-Monitoring für Victron-Energieanlagen

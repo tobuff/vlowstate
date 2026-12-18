@@ -60,3 +60,10 @@
 - Datenschutzinformationen verständlich und transparent bereitstellen.
 - Klarstellung, dass Vlowstate ein unabhängiges Open-Source-Projekt und keine offizielle Victron-App ist.
 - Keine Zugangsdaten, privaten Konfigurationsdateien oder Build-Artefakte im Repository.
+
+## Nachtrag Etappe 18 (18. Dezember 2026)
+
+- Inclusion Policy, Reproducible-Builds-Doku und Build-Metadaten-Referenz wurden am 18. Dezember 2026 erneut geprüft; Ergebnis und Lizenzübersicht in `docs/etappe-18-f-droid-vorbereitung.md`.
+- Fastlane-Metadaten (en-US, de-DE), Rezeptvorlage `f-droid/io.github.tobuff.vlowstate.yml` und Einreichungsunterlagen `docs/f-droid-einreichung.md` liegen vor.
+- Release-Build mit Build-Tools 34.0.0 (F-Droid-kompatibles `apksigner`), deaktivierten VCS-Metadaten und bitgenau reproduzierbar (zwei getrennte Nachbauten).
+- Die öffentliche Entwicklungsdauer beträgt am 18. Dezember 2026 erst zwei Tage; ohne Ausnahme ist eine Einreichung ab 16. Juni 2027 möglich. Die tatsächliche Einreichung ist noch nicht erfolgt; siehe `docs/f-droid-einreichung.md`.

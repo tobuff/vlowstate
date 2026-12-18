@@ -38,6 +38,11 @@ Die App benötigt keine Google-Play-Dienste.
   [`docs/release-signing.md`](release-signing.md).
 - Ein Update einer älteren Version mit derselben Signatur ist durch einfaches
   Installieren der neuen APK möglich; die lokalen Daten bleiben erhalten.
+- Die F-Droid-Vorbereitung (Metadaten, Rezeptvorlage, reproduzierbarer Build)
+  ist abgeschlossen; eine Einreichung ins offizielle F-Droid-Hauptrepository
+  ist noch nicht erfolgt und ohne Ausnahme erst nach sechs Monaten öffentlicher
+  Entwicklung (ab 16. Juni 2027) möglich. Die Aufnahme entscheidet F-Droid;
+  Details in [`docs/f-droid-einreichung.md`](f-droid-einreichung.md).
 
 ## Erste Schritte
 

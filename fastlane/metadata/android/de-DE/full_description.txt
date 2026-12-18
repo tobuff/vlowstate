@@ -1,0 +1,15 @@
+Vlowstate ist eine schlanke native Android-App zur Anzeige von Messwerten beliebiger Victron-Energieanlagen über die Victron VRM Cloud.
+
+Mit deinem eigenen VRM Access Token siehst du Batterie-Ladezustand, PV-Leistung, Verbrauch und Netzleistung in einem übersichtlichen Dashboard. Live-Werte treffen ereignisgesteuert per MQTT ein; ein REST-Snapshot dient als Start- und Fallback-Datenweg. Du kannst zwischen allen Anlagen wechseln, auf die dein Token Zugriff hat.
+
+Funktionen:
+- Sichere Token-Einrichtung: Der persönliche VRM Access Token wird mit dem Android Keystore verschlüsselt gespeichert und von Backups ausgeschlossen.
+- Live-Dashboard mit Batterie-SoC, PV-Leistung, Verbrauch und Netzleistung samt klarer Aktualitätskennzeichnung. Fehlende oder veraltete Werte werden niemals als Null dargestellt.
+- Energieübersicht für heute und die letzten 24 Stunden in kWh, im Vordergrund einmal pro Minute aktualisiert.
+- Drei Android-Widgets: Battery, Solar und Energy Overview, aktualisiert über WorkManager etwa alle 15 Minuten.
+- Deutsch und Englisch, helles/dunkles/System-Design.
+- Kein Tracking, keine Werbung, keine Analyse, keine Telemetrie, keine Google Play Services und kein eigener Server.
+
+Vlowstate ist rein lesend: Die App verändert keine Einstellungen und steuert keine Geräte. Der einzige MQTT-Publish ist der eng begrenzte lesende GX-Keepalive, der für den Empfang von Live-Daten bei geöffnetem Dashboard nötig ist.
+
+Vlowstate ist ein unabhängiges Open-Source-Projekt und steht in keiner Verbindung zu Victron Energy. „Victron“ und „VRM“ sind Marken ihrer jeweiligen Inhaber. Veröffentlicht unter GPL-3.0-or-later. Für die App sind ein eigener VRM Access Token und eine Internetverbindung erforderlich.

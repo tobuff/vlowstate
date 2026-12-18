@@ -68,14 +68,32 @@ in das Repository, in Logs oder in das APK geschrieben.
   (`isDebuggable = false`, `isJniDebuggable = false`, keine Debug-Signatur)
   und keine Abhängigkeits-/Build-Metadaten im APK
   (`dependenciesInfo.includeInApk = false`).
+- **Build-Tools 34.0.0:** `buildToolsVersion = "34.0.0"` ist fest gesetzt.
+  Laut F-Droid-Doku erzeugt `apksigner` aus Build-Tools ab 35.0.0 RC1 APKs,
+  deren Signatur sich mit `apksigcopier` nicht zuverlässig auf einen
+  F-Droid-Nachbau übertragen lässt; Build-Tools 34.0.0 ist die empfohlene
+  Version und entspricht dem AGP-8.7-Standard.
+- **Keine VCS-Metadaten im Release:** `vcsInfo.include = false` entfernt
+  `META-INF/version-control-info.textproto`; damit hängt das APK nicht von
+  `.git`/Commit-Revision oder vom Auscheckpfad ab.
 - `scripts/build-release.sh` setzt `SOURCE_DATE_EPOCH` auf den Zeitpunkt des
   letzten Commits, sofern nicht vorgegeben.
 - Die App enthält keine Build-Zeitstempel, keine dynamisch erzeugten
   Versionsstrings und keine Umgebungsabhängigkeiten zur Laufzeit.
-- Eine bitgenaue Reproduzierbarkeit (z. B. mit `diffoscope`) wird in
-  Roadmap-Etappe 18 gegen einen unabhängigen Nachbau geprüft. Die
-  Voraussetzungen dafür (gepinnte Toolchain, keine Secrets im Build,
-  dokumentierter Build-Befehl) sind mit Etappe 17 geschaffen.
+- **Bitgenauer Nachweis (Etappe 18):** `scripts/verify-reproducible-build.sh`
+  kopiert den Quellbaum zweimal getrennt ohne `.git`/Build-Artefakte, baut
+  beide Male signiert mit demselben `SOURCE_DATE_EPOCH` und vergleicht die
+  SHA-256-Prüfsummen. Am 18. Dezember 2026 waren beide Nachbauten bitgenau
+  identisch (`426c18bfe77642a0db510695e9b526784c611b00643e9dba0723fb1bfb16bff6`). `diffoscope` war nicht installiert; bei
+  identischer SHA-256 ist ein Diff ohnehin leer. Der Nachweis erfolgte mit
+  derselben Toolchain auf demselben Linux-System; der unabhängige Nachbau auf
+  dem F-Droid-Buildserver bleibt F-Droid vorbehalten.
+- **F-Droid-Übernahme:** Im Rezept `f-droid/io.github.tobuff.vlowstate.yml`
+  sind `Binaries` (GitHub-Release-APK) und `AllowedAPKSigningKeys`
+  (SHA-256-Fingerprint ohne Doppelpunkte:
+  `88c3f05aa9317eb3e298deaf39db4d899b91b124dc26bfa45b3b5fa58662c2f3`)
+  vorbereitet. Damit kann F-Droid nach erfolgreicher Reproduktionsprüfung die
+  vom Entwickler signierte APK veröffentlichen. `apksigcopier compare --unsigned` mit `apksigner` 34.0.0 übertrug die Signatur der signierten Release-APK erfolgreich auf eine unsignierte Release-APK desselben Quellstands und verifizierte sie (Exit 0).
 
 ## F-Droid und Signaturwechsel
 

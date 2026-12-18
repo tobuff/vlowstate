@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Einreichungsvorlage für fdroiddata (wird nicht vom App-Build verwendet).
+# Stand: 18. Dezember 2026.
+# Vor dem Einreichen prüfen:
+# - Mindestens sechs Monate öffentliche Entwicklung: Das Repository wurde am
+#   16. Dezember 2026 öffentlich angelegt; ohne von F-Droid akzeptierte
+#   Ausnahme ist die Einreichung daher erst ab 16. Juni 2027 sinnvoll.
+# - Tag v1.0.0 muss im öffentlichen Repository existieren und veröffentlicht
+#   sein; die Binaries-URL zeigt auf das GitHub-Release-Asset.
+# - Der Build muss mit derselben Toolchain reproduzierbar sein (siehe
+#   docs/etappe-18-f-droid-vorbereitung.md, docs/release-signing.md und
+#   scripts/verify-reproducible-build.sh).
+Categories:
+  - Connectivity
+License: GPL-3.0-or-later
+AuthorName: tobuff
+SourceCode: https://github.com/tobuff/vlowstate
+IssueTracker: https://github.com/tobuff/vlowstate/issues
+Changelog: https://github.com/tobuff/vlowstate/releases
+
+AutoName: Vlowstate
+
+RepoType: git
+Repo: https://github.com/tobuff/vlowstate.git
+Binaries: https://github.com/tobuff/vlowstate/releases/download/v%v/vlowstate-v%v.apk
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 1
+    commit: v1.0.0
+    gradle:
+      - yes
+
+AllowedAPKSigningKeys: 88c3f05aa9317eb3e298deaf39db4d899b91b124dc26bfa45b3b5fa58662c2f3
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v.+$
+CurrentVersion: 1.0.0
+CurrentVersionCode: 1

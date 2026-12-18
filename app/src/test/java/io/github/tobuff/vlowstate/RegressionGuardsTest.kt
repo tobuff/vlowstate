@@ -56,7 +56,7 @@ class RegressionGuardsTest {
     }
 
     @Test
-    fun dashboardShowsConnectingWhenNoCurrentValueAndAvoidsContinuousAnimations() {
+    fun dashboardShowsConnectingWhenNoCurrentValueAndUsesLowFrequencyAnimation() {
         val screen = projectFile(
             "src/main/java/io/github/tobuff/vlowstate/ui/dashboard/DashboardScreen.kt",
         ).readText()
@@ -68,9 +68,15 @@ class RegressionGuardsTest {
         val visuals = projectFile(
             "src/main/java/io/github/tobuff/vlowstate/ui/dashboard/DashboardVisuals.kt",
         ).readText()
+        assertTrue(visuals.contains("DASHBOARD_PULSE_FRAME_DELAY_MS = 100L"))
+        assertTrue(visuals.contains("delay(DASHBOARD_PULSE_FRAME_DELAY_MS)"))
+        assertTrue(visuals.contains("LocalLifecycleOwner"))
+        assertTrue(visuals.contains("Lifecycle.Event.ON_PAUSE"))
+        assertTrue(visuals.contains("graphicsLayer"))
         assertFalse(visuals.contains("rememberInfiniteTransition"))
         assertFalse(visuals.contains("infiniteRepeatable"))
         assertFalse(visuals.contains("animateFloat"))
+        assertFalse(visuals.contains("withFrameNanos"))
     }
 
     @Test

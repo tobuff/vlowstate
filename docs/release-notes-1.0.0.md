@@ -67,8 +67,9 @@ App-Daten (Token, Einstellungen, Caches) verloren gehen. Details in
   TLS/Conscrypt, Keystore, WorkManager/Doze, Backup-/Geräteübertragung,
   Clean Install und Update einer älteren Version) stehen auf einem realen
   Android-Gerät aus.
-- Die bitgenaue Reproduzierbarkeit des Release-Builds wird in Etappe 18
-  geprüft.
+- Die bitgenaue Reproduzierbarkeit des Release-Builds wurde in Etappe 18 mit
+  zwei getrennten Nachbauten derselben Toolchain nachgewiesen; der unabhängige
+  Nachbau auf dem F-Droid-Buildserver steht noch aus.
 
 ## Lizenz
 

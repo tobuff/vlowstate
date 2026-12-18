@@ -23,7 +23,10 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/
 APK="app/build/outputs/apk/release/app-release.apk"
 test -f "$APK"
 
-BUILD_TOOLS="${ANDROID_BUILD_TOOLS:-${ANDROID_HOME:?ANDROID_HOME fehlt}/build-tools/35.0.0}"
+# Build-Tools 34.0.0 verwenden: laut F-Droid-Doku erzeugt apksigner aus
+# Build-Tools 35 APKs, deren Signatur sich mit apksigcopier nicht zuverlässig
+# auf F-Droid-Nachbauten übertragen lässt.
+BUILD_TOOLS="${ANDROID_BUILD_TOOLS:-${ANDROID_HOME:?ANDROID_HOME fehlt}/build-tools/34.0.0}"
 APKSIGNER="$BUILD_TOOLS/apksigner"
 ZIPALIGN="$BUILD_TOOLS/zipalign"
 test -x "$APKSIGNER"

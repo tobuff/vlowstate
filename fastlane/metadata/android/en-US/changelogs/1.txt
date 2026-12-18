@@ -1,0 +1,1 @@
+First public version 1.0.0: a slim read-only dashboard for Victron installations with encrypted VRM token storage, live values (MQTT with REST fallback), today/24h energy summary, three home screen widgets, German/English, dark mode, and no tracking, ads, analytics or Google Play Services. Independent open-source project under GPL-3.0-or-later.

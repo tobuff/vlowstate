@@ -1,0 +1,1 @@
+Erste öffentliche Version 1.0.0: schlankes Nur-Lese-Dashboard für Victron-Anlagen mit verschlüsseltem VRM-Token, Live-Messwerten (MQTT mit REST-Fallback), Tages-/24-h-Energieübersicht, drei Homescreen-Widgets, Deutsch/Englisch, Dark Mode, ohne Tracking, Werbung, Analyse oder Google Play Services. Unabhängiges Open-Source-Projekt unter GPL-3.0-or-later.
