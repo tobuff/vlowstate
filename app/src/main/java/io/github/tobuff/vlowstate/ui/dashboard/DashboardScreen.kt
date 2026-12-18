@@ -51,6 +51,9 @@ import io.github.tobuff.vlowstate.data.energy.EnergySummary
 import io.github.tobuff.vlowstate.data.energy.EnergySummaryRange
 import io.github.tobuff.vlowstate.data.energy.EnergyTotals
 import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadError
+import io.github.tobuff.vlowstate.domain.model.DataPoint
+import io.github.tobuff.vlowstate.domain.model.DataStatus
+import io.github.tobuff.vlowstate.domain.model.Measurement
 import java.util.Locale
 
 @Composable
@@ -159,14 +162,23 @@ fun DashboardApp(
                         System.currentTimeMillis(),
                         current.freshnessMaxAgeMillis,
                     )
-                    EnergyDashboard(
-                        measurements = snapshot.measurements(),
-                        locale = locale,
-                        modifier = Modifier
-                            .widthIn(max = 420.dp)
-                            .fillMaxWidth()
-                            .offset(y = (-40).dp),
-                    )
+                    val measurements = snapshot.measurements()
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (!hasCurrentMeasurements(measurements)) {
+                            ConnectingIndicator(modifier = Modifier.padding(bottom = 8.dp))
+                        }
+                        EnergyDashboard(
+                            measurements = measurements,
+                            locale = locale,
+                            modifier = Modifier
+                                .widthIn(max = 420.dp)
+                                .fillMaxWidth()
+                                .offset(y = (-40).dp),
+                        )
+                    }
                 } else {
                     ConnectingIndicator()
                 }
@@ -181,6 +193,13 @@ fun DashboardApp(
         }
     }
 }
+
+/**
+ * Solange kein einziger Messwert aktuell ist (alle veraltet oder nicht
+ * verfügbar), zeigt das Dashboard im oberen Bereich „Verbinde …“ an.
+ */
+internal fun hasCurrentMeasurements(measurements: Map<DataPoint, Measurement>): Boolean =
+    measurements.values.any { it.status == DataStatus.CURRENT }
 
 @Composable
 private fun ConnectingIndicator(modifier: Modifier = Modifier) {

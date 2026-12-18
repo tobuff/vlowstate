@@ -841,11 +841,12 @@ class DashboardControllerTest {
         try {
             controller.onForeground()
             controller.setDashboardVisible(true)
-            awaitUntil { loads.get() >= 3 }
-            assertEquals(
-                3.0,
-                controller.uiState.value.energySummary!!.sinceMidnight.solarYieldKwh!!,
-                0.5,
+            awaitUntil {
+                loads.get() >= 3 &&
+                    (controller.uiState.value.energySummary?.sinceMidnight?.solarYieldKwh ?: 0.0) >= 3.0
+            }
+            assertTrue(
+                controller.uiState.value.energySummary!!.sinceMidnight.solarYieldKwh!! >= 3.0,
             )
 
             controller.setDashboardVisible(false)

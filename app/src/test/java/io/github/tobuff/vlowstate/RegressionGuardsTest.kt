@@ -56,6 +56,22 @@ class RegressionGuardsTest {
     }
 
     @Test
+    fun dashboardShowsConnectingWhenNoCurrentValueAndAvoidsContinuousAnimations() {
+        val screen = projectFile(
+            "src/main/java/io/github/tobuff/vlowstate/ui/dashboard/DashboardScreen.kt",
+        ).readText()
+        assertTrue(screen.contains("hasCurrentMeasurements(measurements)"))
+        assertTrue(screen.contains("ConnectingIndicator"))
+
+        val visuals = projectFile(
+            "src/main/java/io/github/tobuff/vlowstate/ui/dashboard/DashboardVisuals.kt",
+        ).readText()
+        assertFalse(visuals.contains("rememberInfiniteTransition"))
+        assertFalse(visuals.contains("infiniteRepeatable"))
+        assertFalse(visuals.contains("animateFloat"))
+    }
+
+    @Test
     fun statsPathForWidgetsRemainsSeparateFromLiveMqtt() {
         val apiClient = projectFile(
             "src/main/java/io/github/tobuff/vlowstate/data/vrm/VrmApiClient.kt",

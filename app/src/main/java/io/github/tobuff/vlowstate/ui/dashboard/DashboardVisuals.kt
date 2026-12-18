@@ -3,13 +3,6 @@
 
 package io.github.tobuff.vlowstate.ui.dashboard
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -39,7 +31,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,35 +68,12 @@ internal fun EnergyDashboard(
     locale: Locale,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "energy-pulse")
-    val centerPulse by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "center-pulse",
-    )
-    val arrowPulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = LinearOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "arrow-pulse",
-    )
-
     BoxWithConstraints(modifier.aspectRatio(1f)) {
         val outerSize = maxWidth * OUTER_TILE_FRACTION
         val centerSize = maxWidth * CENTER_SYMBOL_FRACTION
 
         Canvas(modifier = Modifier.matchParentSize()) {
-            drawFlowArrows(
-                measurements = measurements,
-                pulse = arrowPulse,
-            )
+            drawFlowArrows(measurements = measurements)
         }
 
         FlowTile(
@@ -142,11 +110,7 @@ internal fun EnergyDashboard(
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
-                .size(centerSize)
-                .graphicsLayer {
-                    scaleX = centerPulse
-                    scaleY = centerPulse
-                },
+                .size(centerSize),
         ) {
             Circle3D(color = CenterBlue, modifier = Modifier.matchParentSize())
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -365,7 +329,6 @@ private fun Circle3D(color: Color, modifier: Modifier = Modifier) {
 
 private fun DrawScope.drawFlowArrows(
     measurements: Map<DataPoint, Measurement>,
-    pulse: Float,
 ) {
     val width = size.width
     val height = size.height
@@ -381,7 +344,6 @@ private fun DrawScope.drawFlowArrows(
         outerEdge = Offset(centerX, outerPx + margin),
         centerEdge = Offset(centerX, centerY - centerPx / 2f - margin),
         color = PvColor,
-        pulse = pulse,
     )
     drawFlowArrow(
         measurement = measurements.getValue(DataPoint.GRID_NET_POWER),
@@ -389,7 +351,6 @@ private fun DrawScope.drawFlowArrows(
         outerEdge = Offset(outerPx + margin, centerY),
         centerEdge = Offset(centerX - centerPx / 2f - margin, centerY),
         color = GridColor,
-        pulse = pulse,
     )
     drawFlowArrow(
         measurement = measurements.getValue(DataPoint.CONSUMPTION),
@@ -397,7 +358,6 @@ private fun DrawScope.drawFlowArrows(
         outerEdge = Offset(width - outerPx - margin, centerY),
         centerEdge = Offset(centerX + centerPx / 2f + margin, centerY),
         color = ConsumptionColor,
-        pulse = pulse,
     )
     drawFlowArrow(
         measurement = measurements.getValue(DataPoint.BATTERY_POWER),
@@ -405,7 +365,6 @@ private fun DrawScope.drawFlowArrows(
         outerEdge = Offset(centerX, height - outerPx - margin),
         centerEdge = Offset(centerX, centerY + centerPx / 2f + margin),
         color = BatteryColor,
-        pulse = pulse,
     )
 }
 
@@ -415,7 +374,6 @@ private fun DrawScope.drawFlowArrow(
     outerEdge: Offset,
     centerEdge: Offset,
     color: Color,
-    pulse: Float,
 ) {
     val direction = DashboardFormatter.flowDirection(dataPoint, measurement)
     if (direction == DashboardFlowDirection.NONE) return
@@ -440,8 +398,7 @@ private fun DrawScope.drawFlowArrow(
     val flankLength = minOf(length * 0.5f, size.width * 0.05f)
     val halfWidth = flankLength * 0.55f
     val notchDepth = flankLength * 0.42f
-    val alpha = (0.45f + 0.55f * pulse).coerceIn(0f, 1f)
-    val arrowColor = color.copy(alpha = 0.9f * alpha)
+    val arrowColor = color.copy(alpha = 0.85f)
     val normal = Offset(-unit.y, unit.x)
     val leftWing = Offset(
         tip.x - unit.x * flankLength + normal.x * halfWidth,

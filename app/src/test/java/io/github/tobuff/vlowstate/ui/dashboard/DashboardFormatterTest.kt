@@ -10,7 +10,9 @@ import io.github.tobuff.vlowstate.domain.model.MeasurementKind
 import io.github.tobuff.vlowstate.domain.model.MeasurementUnit
 import io.github.tobuff.vlowstate.domain.model.Timestamp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneOffset
 import java.util.Locale
@@ -320,6 +322,42 @@ class DashboardFormatterTest {
         assertEquals(
             "14.11.2023, 23:45:00",
             DashboardFormatter.formatTimestamp(1_700_001_900_000L, ZoneOffset.ofHours(1), locale),
+        )
+    }
+
+    @Test
+    fun hasCurrentMeasurements_requiresAtLeastOneCurrentValue() {
+        assertFalse(hasCurrentMeasurements(emptyMap()))
+        assertFalse(
+            hasCurrentMeasurements(
+                mapOf(
+                    DataPoint.PV_POWER to measurement(
+                        DataPoint.PV_POWER,
+                        1380.0,
+                        status = DataStatus.STALE,
+                    ),
+                    DataPoint.BATTERY_SOC to Measurement.unavailable(
+                        DataPoint.BATTERY_SOC,
+                        MeasurementKind.CURRENT,
+                    ),
+                ),
+            ),
+        )
+        assertTrue(
+            hasCurrentMeasurements(
+                mapOf(
+                    DataPoint.PV_POWER to measurement(
+                        DataPoint.PV_POWER,
+                        1380.0,
+                        status = DataStatus.STALE,
+                    ),
+                    DataPoint.CONSUMPTION to measurement(
+                        DataPoint.CONSUMPTION,
+                        0.0,
+                        status = DataStatus.CURRENT,
+                    ),
+                ),
+            ),
         )
     }
 }
