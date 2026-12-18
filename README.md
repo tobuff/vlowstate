@@ -1,12 +1,14 @@
 # Vlowstate
 
+**Version 1.0.0** · [GitHub-Repository](https://github.com/tobuff/vlowstate) · [Releases](https://github.com/tobuff/vlowstate/releases) · [Installation](docs/installation.md) · [Datenschutz](docs/datenschutz.md)
+
 Vlowstate ist eine schlanke, native Android-App zur Anzeige von Messwerten beliebiger Victron-Anlagen, auf die der jeweilige Nutzer mit seinem eigenen VRM-Konto Zugriff hat.
 
 Die App verbindet sich direkt über HTTPS mit der Victron VRM Cloud API v2. Sie lädt keine Victron-Webseite, verwendet keine WebView und benötigt keinen eigenen Server. Nutzer hinterlegen einen persönlichen VRM Access Token, den sie in ihrem VRM-Konto selbst erzeugen.
 
 Vlowstate ist eine reine Monitoring-App: Sie liest Daten und zeigt sie an. Es werden keine Geräte gesteuert und keine Einstellungen der Victron-Anlage verändert.
 
-## Geplanter Funktionsumfang (Version 1.0)
+## Funktionsumfang (Version 1.0)
 
 - Persönlichen VRM Access Token einrichten, prüfen, ersetzen und löschen
 - Alle mit dem Token zugänglichen Anlagen abrufen und zwischen ihnen wechseln
@@ -20,9 +22,9 @@ Vlowstate ist eine reine Monitoring-App: Sie liest Daten und zeigt sie an. Es we
 
 ## Status
 
-Umgesetzt sind die Roadmap-Etappen 0–10 (Projektgerüst, API-Recherche, Android-Projekt, CI, isolierter lesender VRM-API-Client, sichere Token-Verwaltung, dynamische Anlagenliste, Datenmodell, Live-Datenabruf, Dashboard und lokaler Messwert-Cache), die Live-MQTT-Erweiterung (Etappen A–I: Bestandsaufnahme, Broker-Recherche, Integrationsdesign, MQTT-Client, Repository-Integration, Vordergrund-Sitzung, Lifecycle/Netzwerkwechsel, Regression REST/Widgets, Sicherheits- und Gesamtprüfung), Etappe 11 (technischer Widget-Prototyp mit Jetpack Glance und WorkManager), Etappe 12 (drei Widgets Battery, Solar und Energy Overview mit 15-Minuten-Daten), Etappe 13 (Einstellungen, Dark Mode, Deutsch/Englisch, Lizenz- und Datenschutzansicht), Etappe 14 (Sicherheits-, Datenschutz- und Berechtigungsprüfung, dokumentiert in `docs/sicherheits-datenschutz-pruefung.md`), Etappe 15 (Kompatibilitäts- und Robustheitstests mit unterschiedlichen Anlagenkonfigurationen, dokumentiert in `docs/etappe-15-kompatibilitaetstests.md`) sowie Etappe 16 (Performance und Stabilität, dokumentiert in `docs/etappe-16-performance-stabilitaet.md`).
+Umgesetzt sind die Roadmap-Etappen 0–10 (Projektgerüst, API-Recherche, Android-Projekt, CI, isolierter lesender VRM-API-Client, sichere Token-Verwaltung, dynamische Anlagenliste, Datenmodell, Live-Datenabruf, Dashboard und lokaler Messwert-Cache), die Live-MQTT-Erweiterung (Etappen A–I: Bestandsaufnahme, Broker-Recherche, Integrationsdesign, MQTT-Client, Repository-Integration, Vordergrund-Sitzung, Lifecycle/Netzwerkwechsel, Regression REST/Widgets, Sicherheits- und Gesamtprüfung), Etappe 11 (technischer Widget-Prototyp mit Jetpack Glance und WorkManager), Etappe 12 (drei Widgets Battery, Solar und Energy Overview mit 15-Minuten-Daten), Etappe 13 (Einstellungen, Dark Mode, Deutsch/Englisch, Lizenz- und Datenschutzansicht), Etappe 14 (Sicherheits-, Datenschutz- und Berechtigungsprüfung, dokumentiert in `docs/sicherheits-datenschutz-pruefung.md`), Etappe 15 (Kompatibilitäts- und Robustheitstests mit unterschiedlichen Anlagenkonfigurationen, dokumentiert in `docs/etappe-15-kompatibilitaetstests.md`), Etappe 16 (Performance und Stabilität, dokumentiert in `docs/etappe-16-performance-stabilitaet.md`) sowie Etappe 17 (GitHub-Release 1.0 mit eigenem App-Icon, Installations-/Datenschutzdokumentation, Release-Signatur und Release-Workflow, dokumentiert in `docs/etappe-17-github-release.md`).
 
-Solange keine aktuellen Live-Daten verfügbar sind (z. B. nach dem Aufwachen aus dem Standby, bei einem Fehler ohne gespeicherte Werte oder wenn nur veraltete Werte vorliegen), zeigt der obere Dashboard-Bereich „Verbinde …“ mit einer kleinen Fortschrittsanimation, bis wieder aktuelle Werte vorliegen; vorhandene veraltete Werte bleiben darunter sichtbar. Das Dashboard zeigt ereignisgesteuerte Live-Momentanwerte der ausgewählten Anlage über den Victron-Cloud-MQTT-Broker (TLS 8883, nur `N/<portal-id>/...`-Abos, eng begrenzter read-only GX-Keepalive) mit REST-Snapshot als Start- und Fallback-Datenweg. Bei Verlassen des Vordergrunds wird die Verbindung beendet; es gibt kein periodisches Polling der Live-Messwerte und keine Hintergrundverbindung. Unter dem Kreis-Dashboard werden Tages-/24-h-Energiewerte in kWh mit einer Nachkommastelle aus `GET /installations/{idSite}/stats` (`type=live_feed`, `interval=15mins`) angezeigt; bei sichtbarem Dashboard im Vordergrund wird dieser Energieblock einmal pro Minute neu geladen (nur lesender Statistikabruf, kein Live-Polling). Die drei Homescreen-Widgets nutzen ebenfalls `/stats` mit `interval=15mins`: Battery und Solar sind kompakte 2×2-Widgets, Energy Overview ist ein kompaktes 3×2-Widget. Battery zeigt den Batterie-Ladezustand, Solar die PV-Leistung und Energy Overview Solar, Verbrauch und Netzbezug. Angezeigt wird das letzte vollständig verfügbare 15-Minuten-Mittel mit Zeitfenster, Datenalter und Status (`Aktuell`/`Veraltet`); fehlt dieses Fenster, wird der letzte verfügbare Wert klar als „Letzter Wert“ gekennzeichnet, fehlende Werte erscheinen als „Nicht verfügbar“ statt als 0. Der Netzbezug stammt aus dem Importregister `grid_history_from` (kWh je 15 Minuten, in mittlere Bezugsleistung umgerechnet), nicht aus dem vorzeichenbehafteten Nettofluss.
+Solange keine aktuellen Live-Daten verfügbar sind (z. B. nach dem Aufwachen aus dem Standby, bei einem Fehler ohne gespeicherte Werte oder wenn nur veraltete Werte vorliegen) oder die Live-Verbindung gerade aufgebaut bzw. wiederverbunden wird (z. B. nach dem Ausschalten von WLAN), zeigt der obere Dashboard-Bereich „Verbinde …“ mit einer kleinen Fortschrittsanimation, bis wieder aktuelle Werte vorliegen; vorhandene Werte bleiben darunter sichtbar. Das Dashboard zeigt ereignisgesteuerte Live-Momentanwerte der ausgewählten Anlage über den Victron-Cloud-MQTT-Broker (TLS 8883, nur `N/<portal-id>/...`-Abos, eng begrenzter read-only GX-Keepalive) mit REST-Snapshot als Start- und Fallback-Datenweg. Bei Verlassen des Vordergrunds wird die Verbindung beendet; es gibt kein periodisches Polling der Live-Messwerte und keine Hintergrundverbindung. Unter dem Kreis-Dashboard werden Tages-/24-h-Energiewerte in kWh mit einer Nachkommastelle aus `GET /installations/{idSite}/stats` (`type=live_feed`, `interval=15mins`) angezeigt; bei sichtbarem Dashboard im Vordergrund wird dieser Energieblock einmal pro Minute neu geladen (nur lesender Statistikabruf, kein Live-Polling). Die drei Homescreen-Widgets nutzen ebenfalls `/stats` mit `interval=15mins`: Battery und Solar sind kompakte 2×2-Widgets, Energy Overview ist ein kompaktes 3×2-Widget. Battery zeigt den Batterie-Ladezustand, Solar die PV-Leistung und Energy Overview Solar, Verbrauch und Netzbezug. Angezeigt wird das letzte vollständig verfügbare 15-Minuten-Mittel mit Zeitfenster, Datenalter und Status (`Aktuell`/`Veraltet`); fehlt dieses Fenster, wird der letzte verfügbare Wert klar als „Letzter Wert“ gekennzeichnet, fehlende Werte erscheinen als „Nicht verfügbar“ statt als 0. Der Netzbezug stammt aus dem Importregister `grid_history_from` (kWh je 15 Minuten, in mittlere Bezugsleistung umgerechnet), nicht aus dem vorzeichenbehafteten Nettofluss.
 
 Die Entwicklung erfolgt in kleinen, einzeln freizugebenden Etappen. Die verbindliche Roadmap liegt im Projektarchiv des Auftraggebers; Architektur- und Prüfergebnisse stehen in `docs/technische-entscheidungen.md` und `docs/adr/ADR-001-live-mqtt.md`.
 
@@ -34,12 +36,27 @@ Die Entwicklung erfolgt in kleinen, einzeln freizugebenden Etappen. Die verbindl
 - Deutsch und Englisch sind verfügbar; Sprache (Systemsprache/Deutsch/English) und Darstellung (System/Hell/Dunkel) werden in den Einstellungen gewählt und bleiben nach einem Neustart erhalten. Ist die Systemsprache nicht Deutsch, verwendet die App Englisch als Fallback. Widgets verwenden die gewählte App-Sprache bei ihrer nächsten Aktualisierung.
 - Kein realer Broker-/Geräte-Test in der Entwicklungsumgebung (Token wird dort nicht verwendet); manuelle Geräteprüfungen (TLS/Conscrypt, Keystore, Netzwerkwechsel, sichtbare Oberfläche) stehen aus.
 
+## Installation und Release
+
+- Android 8.0 (API 26) oder neuer; keine Google-Play-Dienste erforderlich.
+- Die signierte Release-APK wird über [GitHub Releases](https://github.com/tobuff/vlowstate/releases) veröffentlicht; Schritt-für-Schritt-Anleitung in [`docs/installation.md`](docs/installation.md).
+- Release Notes zu Version 1.0.0: [`docs/release-notes-1.0.0.md`](docs/release-notes-1.0.0.md).
+- Datenschutzinformationen: [`docs/datenschutz.md`](docs/datenschutz.md).
+
+## Release-Signatur und F-Droid
+
+- Die GitHub-Release-APK ist mit dem langfristigen Vlowstate-Release-Schlüssel signiert (RSA 4096, PKCS#12, Alias `vlowstate`). Der Keystore und die Passwörter liegen verschlüsselt **außerhalb des Git-Repositories**; im Repository und im APK befinden sich keine Schlüssel oder Secrets.
+- SHA-256-Zertifikatsfingerprint: `88:C3:F0:5A:A9:31:7E:B3:E2:98:DE:AF:39:DB:4D:89:9B:91:B1:24:DC:26:BF:A4:5B:3B:5F:A5:86:62:C2:F3`
+- **F-Droid-Signaturwechselhinweis:** Falls F-Droid die App später mit einem eigenen Schlüssel signiert, ist kein In-place-Update über die GitHub-Version möglich, weil Android unterschiedliche Signaturen ablehnt. Vor der Installation der F-Droid-Version muss die bisherige App deinstalliert werden; eine Deinstallation kann lokale App-Daten (Token, Einstellungen, Caches) entfernen.
+- Details zur Signaturstrategie, zu GitHub-Secrets und zu reproduzierbaren Builds: [`docs/release-signing.md`](docs/release-signing.md).
+
 ## Technische Grundlagen
 
 - Kotlin, Jetpack Compose, Material 3, Gradle Kotlin DSL mit Version Catalog
 - Application ID: `io.github.tobuff.vlowstate`
 - `minSdk 26`, `targetSdk`/`compileSdk 35`, Java 17
 - Debug-Build: `./gradlew :app:assembleDebug`
+- Signierter Release-Build: `./scripts/build-release.sh` (Signaturwerte aus Umgebungsvariablen, siehe `docs/release-signing.md`)
 - Qualitätsprüfung: `./gradlew :app:testDebugUnitTest :app:lintDebug`
 - Details und Begründungen: `docs/technische-entscheidungen.md`
 

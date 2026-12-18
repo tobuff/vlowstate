@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Signiertes Release-APK bauen und veröffentlichen
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: JDK 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android-SDK-Pakete installieren
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort | tail -n 1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Gradle einrichten
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Release-Keystore aus Secret bereitstellen
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$RELEASE_KEYSTORE_BASE64"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vlowstate-release.jks"
+          chmod 600 "$RUNNER_TEMP/vlowstate-release.jks"
+
+      - name: Release-APK bauen und signieren
+        env:
+          VLOWSTATE_KEYSTORE_FILE: ${{ runner.temp }}/vlowstate-release.jks
+          VLOWSTATE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          VLOWSTATE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          VLOWSTATE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Signatur prüfen und Release-Dateien erzeugen
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          cp "$APK" "vlowstate-${GITHUB_REF_NAME}.apk"
+          sha256sum "vlowstate-${GITHUB_REF_NAME}.apk" > "vlowstate-${GITHUB_REF_NAME}.apk.sha256"
+
+      - name: GitHub Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            "vlowstate-${GITHUB_REF_NAME}.apk" \
+            "vlowstate-${GITHUB_REF_NAME}.apk.sha256" \
+            --title "Vlowstate ${GITHUB_REF_NAME#v}" \
+            --notes-file docs/release-notes-1.0.0.md
+
+      - name: Temporären Keystore entfernen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/vlowstate-release.jks"

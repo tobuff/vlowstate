@@ -117,9 +117,7 @@ Weitere Bestandteile:
   `victronenergy/dbus-flashmq` (MIT-Lizenz, Commit
   `88d485fe45a0573940a0d7ab84fa2827a467bb9d`, SHA-256
   `cb326b3788d11109fc0a1d16006c62e1e4996e7b6eb141c680cca1a3d7058710`).
-- Keine gebündelten Schriftarten, keine fremden Grafiken, keine App-Icons von
-  Dritten. Ein eigenes App-Icon folgt in Roadmap-Etappe 17 (bis dahin besteht
-  der bekannte Lint-Hinweis `MissingApplicationIcon`).
+- Keine gebündelten Schriftarten, keine fremden Grafiken, keine App-Icons von Dritten. Das eigene adaptive App-Icon (selbst gezeichneter Vektor-Ring mit Blitz auf Blau) wurde in Roadmap-Etappe 17 ergänzt; der frühere Lint-Hinweis `MissingApplicationIcon` entfällt.
 - Build-Werkzeuge (nicht Teil der App): Gradle 8.9 (Apache-2.0), Android Gradle
   Plugin 8.7.2 (Apache-2.0), Kotlin-Plugin 2.0.21 (Apache-2.0), JDK 17
   (GPL-2.0 mit Classpath-Exception), Android SDK/Build-Tools gemäß Android
@@ -159,3 +157,11 @@ Abhängigkeits- und Lizenzliste ist damit vollständig dokumentiert.
 - Paho 1.2.5 ist die aktuelle Java-Release (Stand Juli 2020) ohne bekannte
   offene Schwachstelle für diese Version; das Wartungsrisiko bleibt und wird
   durch die Kapselung im Transport-Adapter begrenzt.
+
+## Nachtrag Etappe 17 (18. Dezember 2026)
+
+- Eigenes adaptives App-Icon ohne fremde Grafiken ergänzt (`res/mipmap-anydpi-v26/ic_launcher*.xml`, `res/drawable/ic_launcher_foreground.xml`, `res/values/colors.xml`); Rechte beim Projekt unter GPL-3.0-or-later.
+- Release-Build-Konfiguration geprüft: `isDebuggable = false`, `isJniDebuggable = false`, keine Debug-Signatur, `dependenciesInfo` nicht im APK. Signaturwerte ausschließlich aus Umgebungsvariablen/GitHub-Secrets; Keystore und Passwörter liegen außerhalb des Repositories, keine Schlüssel-/Passwortdateien im Git-Baum.
+- Release-APK mit `apksigner verify --verbose --print-certs` und `zipalign -c -v 4` geprüft; SHA-256-Fingerprint in `docs/release-signing.md` dokumentiert. Keine Secrets im APK oder Repository.
+- Offen bleiben die manuellen Geräteprüfungen (Clean Install, Update einer älteren Version, sichtbare Oberfläche/Icon, TLS/Conscrypt, Keystore, WorkManager/Doze, Backup-/Geräteübertragung) sowie der bitgenaue Reproduzierbarkeitsnachweis in Etappe 18.
+- Abschlusslauf Etappe 17: 315 Tests in 36 Suiten, 0 Fehler, 0 übersprungen; Lint 0 Errors, 16 bekannte Warnungen (Versionshinweise und `ObsoleteSdkInt` für `mipmap-anydpi-v26`; `MissingApplicationIcon` entfallen).

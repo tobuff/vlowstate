@@ -10,13 +10,16 @@ Nur-Lese-Grenze, die ereignisgesteuerte Live-Aktualisierung oder die
 
 ## Umgesetzte Maßnahmen
 
-- **„Verbinde …“ auch bei veralteten/fehlenden aktuellen Werten:** Das
-  Dashboard zeigt die lokalisierte Nachricht mit dem kleinen Spinner jetzt
-  nicht nur bei `current == null`, sondern immer dann, wenn kein einziger
-  Messwert den Status `CURRENT` hat (z. B. nach dem Aufwachen aus dem
-  Standby, solange nur veraltete Cache-Werte vorliegen). Vorhandene veraltete
-  Werte bleiben darunter sichtbar und als nicht aktuell gekennzeichnet.
-  Reine Hilfsfunktion `hasCurrentMeasurements` in `DashboardScreen.kt`.
+- **„Verbinde …“ auch bei veralteten/fehlenden aktuellen Werten und
+  Verbindungsverlust:** Das Dashboard zeigt die lokalisierte Nachricht mit
+  dem kleinen Spinner jetzt nicht nur bei `current == null`, sondern immer
+  dann, wenn kein einziger Messwert den Status `CURRENT` hat (z. B. nach dem
+  Aufwachen aus dem Standby, solange nur veraltete Cache-Werte vorliegen)
+  oder die Live-Verbindung gerade aufgebaut bzw. wiederverbunden wird
+  (`CONNECTING`/`RECONNECTING`, z. B. nach dem Ausschalten von WLAN).
+  Vorhandene Werte bleiben darunter sichtbar und als nicht aktuell
+  gekennzeichnet. Reine Hilfsfunktionen `hasCurrentMeasurements` und
+  `shouldShowConnecting` in `DashboardScreen.kt`.
 - **Dauerhafte Dashboard-Animationen entfernt:** Der pulsierende blaue Blitz
   und die pulsierenden Fluss-Pfeile in `DashboardVisuals.kt` liefen über
   `rememberInfiniteTransition`/`animateFloat` mit 60 fps dauerhaft, solange

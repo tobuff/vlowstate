@@ -326,6 +326,31 @@ class DashboardFormatterTest {
     }
 
     @Test
+    fun shouldShowConnecting_coversConnectionLossAndMissingCurrentValues() {
+        val current = mapOf(
+            DataPoint.PV_POWER to measurement(
+                DataPoint.PV_POWER,
+                1380.0,
+                status = DataStatus.CURRENT,
+            ),
+        )
+        val stale = mapOf(
+            DataPoint.PV_POWER to measurement(
+                DataPoint.PV_POWER,
+                1380.0,
+                status = DataStatus.STALE,
+            ),
+        )
+        assertTrue(shouldShowConnecting(DashboardConnectionStatus.CONNECTING, current))
+        assertTrue(shouldShowConnecting(DashboardConnectionStatus.RECONNECTING, current))
+        assertFalse(shouldShowConnecting(DashboardConnectionStatus.LIVE, current))
+        assertTrue(shouldShowConnecting(DashboardConnectionStatus.LIVE, stale))
+        assertFalse(shouldShowConnecting(DashboardConnectionStatus.OFFLINE, current))
+        assertTrue(shouldShowConnecting(DashboardConnectionStatus.OFFLINE, stale))
+        assertTrue(shouldShowConnecting(DashboardConnectionStatus.RECONNECTING, emptyMap()))
+    }
+
+    @Test
     fun hasCurrentMeasurements_requiresAtLeastOneCurrentValue() {
         assertFalse(hasCurrentMeasurements(emptyMap()))
         assertFalse(

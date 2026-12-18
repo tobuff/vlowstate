@@ -167,7 +167,7 @@ fun DashboardApp(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        if (!hasCurrentMeasurements(measurements)) {
+                        if (shouldShowConnecting(state.connection.status, measurements)) {
                             ConnectingIndicator(modifier = Modifier.padding(bottom = 8.dp))
                         }
                         EnergyDashboard(
@@ -200,6 +200,25 @@ fun DashboardApp(
  */
 internal fun hasCurrentMeasurements(measurements: Map<DataPoint, Measurement>): Boolean =
     measurements.values.any { it.status == DataStatus.CURRENT }
+
+/**
+ * „Verbinde …“ erscheint auch bei laufendem Verbindungsaufbau oder
+ * Wiederverbindungsversuch (z. B. nach WLAN-Verlust), selbst wenn noch
+ * aktuell wirkende Werte im Zustand stehen. Bei dauerhaftem Offline-Zustand
+ * (z. B. ungültiger Token) bleibt die Fehlermeldung maßgeblich; dort wird
+ * „Verbinde …“ nur ohne aktuellen Messwert angezeigt.
+ */
+internal fun shouldShowConnecting(
+    connectionStatus: DashboardConnectionStatus,
+    measurements: Map<DataPoint, Measurement>,
+): Boolean = when (connectionStatus) {
+    DashboardConnectionStatus.CONNECTING,
+    DashboardConnectionStatus.RECONNECTING,
+    -> true
+    DashboardConnectionStatus.LIVE,
+    DashboardConnectionStatus.OFFLINE,
+    -> !hasCurrentMeasurements(measurements)
+}
 
 @Composable
 private fun ConnectingIndicator(modifier: Modifier = Modifier) {

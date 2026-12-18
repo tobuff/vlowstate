@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Eigenes, einfaches Vlowstate-Symbol: weißer Ring mit Blitz auf Blau. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.5"
+        android:pathData="M54,25 a29,29 0 1,0 0,58 a29,29 0 1,0 0,-58" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M60,27 L39,59 L51,59 L46,83 L70,49 L57,49 L64,27 Z" />
+</vector>

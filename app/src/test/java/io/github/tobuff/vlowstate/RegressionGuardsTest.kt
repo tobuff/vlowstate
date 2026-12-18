@@ -61,6 +61,8 @@ class RegressionGuardsTest {
             "src/main/java/io/github/tobuff/vlowstate/ui/dashboard/DashboardScreen.kt",
         ).readText()
         assertTrue(screen.contains("hasCurrentMeasurements(measurements)"))
+        assertTrue(screen.contains("shouldShowConnecting(state.connection.status, measurements)"))
+        assertTrue(screen.contains("DashboardConnectionStatus.RECONNECTING"))
         assertTrue(screen.contains("ConnectingIndicator"))
 
         val visuals = projectFile(

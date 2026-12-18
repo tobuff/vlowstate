@@ -17,17 +17,46 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
+    }
+
+    // Release-Signatur ausschließlich aus der Umgebung (GitHub Secrets bzw.
+    // lokale, außerhalb des Repositories liegende Datei). Ohne diese Werte
+    // entsteht ein unsignierter Release-Build; es gibt keine Debug-Signatur
+    // und keine im Repository abgelegten Schlüssel.
+    signingConfigs {
+        val keystorePath = System.getenv("VLOWSTATE_KEYSTORE_FILE")
+        if (!keystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("VLOWSTATE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("VLOWSTATE_KEY_ALIAS") ?: "vlowstate"
+                keyPassword = System.getenv("VLOWSTATE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            isDebuggable = false
+            isJniDebuggable = false
             isMinifyEnabled = false
+            isShrinkResources = false
+            isPseudoLocalesEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
         }
+    }
+
+    // Keine Build-Zeit-/Abhängigkeitsmetadaten im Release-APK; hält das APK
+    // frei von Build-Umgebungsinformationen und erleichtert reproduzierbare
+    // Builds.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     // Die App wechselt die Sprache zur Laufzeit; beide Sprachressourcen
