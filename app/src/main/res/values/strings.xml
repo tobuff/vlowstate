@@ -64,8 +64,7 @@
     <string name="installation_error_token_missing">Es ist kein Access Token gespeichert. Bitte richte den Token ein.</string>
     <string name="dashboard_title">Dashboard</string>
     <string name="dashboard_site_unknown">Ausgewählte Anlage</string>
-    <string name="dashboard_loading">Messwerte werden geladen …</string>
-    <string name="dashboard_no_data">Noch keine Messwerte geladen.</string>
+    <string name="dashboard_connecting">Verbinde …</string>
     <string name="dashboard_back">Zurück zur Anlagenauswahl</string>
     <string name="dashboard_error_with_previous">Angezeigt werden die zuletzt erfolgreich geladenen Werte.</string>
     <string name="dashboard_error_no_site">Es ist keine Anlage ausgewählt. Bitte wähle eine Anlage aus.</string>

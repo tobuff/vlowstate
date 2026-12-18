@@ -167,23 +167,8 @@ fun DashboardApp(
                             .fillMaxWidth()
                             .offset(y = (-40).dp),
                     )
-                } else if (state.isLoading) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator()
-                        Text(
-                            text = stringResource(R.string.dashboard_loading),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                } else if (error == null) {
-                    Text(
-                        text = stringResource(R.string.dashboard_no_data),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                } else {
+                    ConnectingIndicator()
                 }
             }
 
@@ -194,6 +179,24 @@ fun DashboardApp(
                 onToggle = controller::toggleEnergyRange,
             )
         }
+    }
+}
+
+@Composable
+private fun ConnectingIndicator(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            strokeWidth = 2.dp,
+        )
+        Text(
+            text = stringResource(R.string.dashboard_connecting),
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 

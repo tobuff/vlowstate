@@ -1,0 +1,127 @@
+{
+  "success": true,
+  "records": [
+    {
+      "idSite": 101,
+      "name": "Netzgekoppelt mit Batterie",
+      "accessLevel": 3,
+      "timezone": "Europe/Berlin",
+      "timezone_offset": 3600,
+      "last_timestamp": 1700001000,
+      "current_time": "12:30",
+      "hasMains": 1,
+      "hasGenerator": 0,
+      "extended": [
+        {"code": "bs", "rawValue": "55.4", "timestamp": "1700001000"},
+        {"code": "consumption", "rawValue": 810.0, "timestamp": 1700001000},
+        {"code": "solar_yield", "rawValue": 1380.0, "timestamp": 1700001000},
+        {"code": "from_to_grid", "rawValue": -20.1, "timestamp": 1700001000},
+        {"code": "Pdc", "rawValue": false}
+      ]
+    },
+    {
+      "idSite": 202,
+      "name": "Ohne Batteriespeicher",
+      "accessLevel": 3,
+      "timezone": "Europe/Berlin",
+      "timezone_offset": 3600,
+      "last_timestamp": 1700001000,
+      "current_time": "12:30",
+      "hasMains": 1,
+      "hasGenerator": 0,
+      "extended": [
+        {"code": "consumption", "rawValue": 950.0, "timestamp": 1700001000},
+        {"code": "solar_yield", "rawValue": 1600.0, "timestamp": 1700001000},
+        {"code": "from_to_grid", "rawValue": 120.0, "timestamp": 1700001000}
+      ]
+    },
+    {
+      "idSite": 303,
+      "name": "Mehrere MPPT-Regler (DC-gekoppelt)",
+      "accessLevel": 3,
+      "timezone": "Europe/Berlin",
+      "timezone_offset": 3600,
+      "last_timestamp": 1700001000,
+      "current_time": "12:30",
+      "hasMains": 1,
+      "hasGenerator": 0,
+      "extended": [
+        {"code": "bs", "rawValue": 72.0, "timestamp": 1700001000},
+        {"code": "Pdc", "rawValue": 2100.5, "timestamp": 1700001000},
+        {"code": "solar_yield", "rawValue": false},
+        {"code": "consumption", "rawValue": 640.0, "timestamp": 1700001000},
+        {"code": "from_to_grid", "rawValue": 0.0, "timestamp": 1700001000}
+      ]
+    },
+    {
+      "idSite": 404,
+      "name": "Inselanlage ohne Netzanschluss",
+      "accessLevel": 3,
+      "timezone": "Europe/Berlin",
+      "timezone_offset": 3600,
+      "last_timestamp": 1700001000,
+      "current_time": "12:30",
+      "hasMains": 0,
+      "hasGenerator": 0,
+      "extended": [
+        {"code": "bs", "rawValue": 88, "timestamp": 1700001000},
+        {"code": "solar_yield", "rawValue": 980.0, "timestamp": 1700001000},
+        {"code": "consumption", "rawValue": 750.0, "timestamp": 1700001000}
+      ]
+    },
+    {
+      "idSite": 505,
+      "name": "Fehlender Verbrauchszähler",
+      "accessLevel": 3,
+      "timezone": "Europe/Berlin",
+      "timezone_offset": 3600,
+      "last_timestamp": 1700001000,
+      "current_time": "12:30",
+      "hasMains": 1,
+      "hasGenerator": 0,
+      "extended": [
+        {"code": "bs", "rawValue": 64, "timestamp": 1700001000},
+        {"code": "solar_yield", "rawValue": 1120.0, "timestamp": 1700001000},
+        {"code": "from_to_grid", "rawValue": 45.0, "timestamp": 1700001000}
+      ]
+    },
+    {
+      "idSite": 606,
+      "name": "Anlage mit Generator",
+      "accessLevel": 3,
+      "timezone": "Europe/Berlin",
+      "timezone_offset": 3600,
+      "last_timestamp": 1700001000,
+      "current_time": "12:30",
+      "hasMains": 1,
+      "hasGenerator": 1,
+      "extended": [
+        {"code": "bs", "rawValue": 70.0, "timestamp": 1700001000},
+        {"code": "solar_yield", "rawValue": 820.0, "timestamp": 1700001000},
+        {"code": "consumption", "rawValue": 1250.0, "timestamp": 1700001000},
+        {"code": "from_to_grid", "rawValue": 0.0, "timestamp": 1700001000},
+        {"code": "generator", "rawValue": 3200.0, "timestamp": 1700001000}
+      ]
+    },
+    {
+      "idSite": 707,
+      "name": "Mehrere Wechselrichter und unbekannte Geräte",
+      "accessLevel": 3,
+      "timezone": "Europe/Berlin",
+      "timezone_offset": 3600,
+      "last_timestamp": 1700001000,
+      "current_time": "12:30",
+      "hasMains": 1,
+      "hasGenerator": 0,
+      "extended": [
+        {"code": "bs", "rawValue": 50.0, "timestamp": 1700001000},
+        {"code": "solar_yield", "rawValue": 3000.0, "timestamp": 1700001000},
+        {"code": "consumption", "rawValue": 900.0, "timestamp": 1700001000},
+        {"code": "from_to_grid", "rawValue": 75.0, "timestamp": 1700001000},
+        {"code": "ac_out", "rawValue": 3000.0, "timestamp": 1700001000},
+        {"code": "evcharger_power", "rawValue": 1100.0, "timestamp": 1700001000},
+        {"code": "heatpump_power", "rawValue": 450.0, "timestamp": 1700001000}
+      ]
+    }
+  ]
+}

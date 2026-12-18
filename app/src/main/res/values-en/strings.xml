@@ -65,8 +65,7 @@
 
     <string name="dashboard_title">Dashboard</string>
     <string name="dashboard_site_unknown">Selected installation</string>
-    <string name="dashboard_loading">Loading measurements …</string>
-    <string name="dashboard_no_data">No measurements loaded yet.</string>
+    <string name="dashboard_connecting">Connecting …</string>
     <string name="dashboard_back">Back to installation selection</string>
     <string name="dashboard_error_with_previous">Showing the most recently loaded values.</string>
     <string name="dashboard_error_no_site">No installation selected. Please select an installation.</string>
