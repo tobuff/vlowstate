@@ -1,6 +1,6 @@
 # Vlowstate 1.0.0 – Release Notes
 
-**Veröffentlicht:** 18. Dezember 2026
+**Veröffentlicht:** 20. Dezember 2026
 
 Vlowstate 1.0.0 ist die erste öffentliche Version der schlanken Android-App
 zur Anzeige von Messwerten beliebiger Victron-Anlagen.
@@ -18,8 +18,11 @@ zur Anzeige von Messwerten beliebiger Victron-Anlagen.
   Kein periodisches REST-Polling, keine Hintergrundverbindung.
 - **Klare Datenkennzeichnung:** Fehlende oder veraltete Werte werden eindeutig
   gekennzeichnet und niemals als Nullwerte dargestellt. „Verbinde …“ erscheint,
-  solange keine aktuellen Werte vorliegen oder die Verbindung aufgebaut bzw.
-  wiederhergestellt wird (z. B. nach WLAN-Verlust).
+  solange keine aktuellen Werte vorliegen, die Verbindung aufgebaut bzw.
+  wiederhergestellt wird (z. B. nach WLAN-Verlust) oder die neuesten Daten
+  älter als 3 Sekunden sind.
+- **Verbrauchsphasen:** Tippen auf den Verbrauchskreis zeigt die Leistung der
+  drei Phasen L1–L3 unter dem Kreis an (sofern die Anlage diese Werte liefert).
 - **Energieübersicht:** Tages- und 24-Stunden-Energiewerte (Solarertrag,
   Netzbezug, Verbrauch) in kWh mit einer Nachkommastelle, im Vordergrund
   einmal pro Minute aktualisiert.
