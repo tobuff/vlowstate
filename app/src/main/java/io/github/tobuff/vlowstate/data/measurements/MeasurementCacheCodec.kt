@@ -23,6 +23,16 @@ private data class CachedMeasurements(
     val freshnessMaxAgeMillis: Long = -1L,
     val series: List<CachedSeries> = emptyList(),
     val unknownCodes: List<String> = emptyList(),
+    val consumptionPhases: List<CachedPhase> = emptyList(),
+)
+
+@Serializable
+private data class CachedPhase(
+    val phase: String = "",
+    val sourceCode: String? = null,
+    val status: String = "",
+    val receivedAtMillis: Long = 0L,
+    val latestValue: Double = Double.NaN,
 )
 
 @Serializable
@@ -66,6 +76,7 @@ object MeasurementCacheCodec {
     // werden bewusst verworfen und nicht als Live-Werte gezeigt.
     private const val CACHE_VERSION = 3
     private const val LEGACY_VERSION_V2 = 2
+    private val CONSUMPTION_PHASES = setOf("L1", "L2", "L3")
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -101,6 +112,25 @@ object MeasurementCacheCodec {
                 }
             },
             unknownCodes = data.snapshot.unknownCodes.toList(),
+            consumptionPhases = data.snapshot.consumptionPhaseSeries.entries
+                .sortedBy { it.key }
+                .mapNotNull { (phase, series) ->
+                    if (phase !in CONSUMPTION_PHASES) return@mapNotNull null
+                    if (series.source != MeasurementSource.VRM_MQTT) return@mapNotNull null
+                    if (series.kind != MeasurementKind.CURRENT) return@mapNotNull null
+                    val valid = series.status == DataStatus.CURRENT ||
+                        series.status == DataStatus.STALE
+                    if (!valid) return@mapNotNull null
+                    val received = series.receivedAt?.epochMillis ?: return@mapNotNull null
+                    val value = series.latestValue ?: return@mapNotNull null
+                    CachedPhase(
+                        phase = phase,
+                        sourceCode = series.sourceCode,
+                        status = series.status.name,
+                        receivedAtMillis = received,
+                        latestValue = value,
+                    )
+                },
         )
         return json.encodeToString(CachedMeasurements.serializer(), cached)
     }
@@ -228,9 +258,36 @@ object MeasurementCacheCodec {
             )
         }
 
+        val phaseSeriesMap = linkedMapOf<String, MeasurementSeries>()
+        for (cachedPhase in cached.consumptionPhases) {
+            if (isLegacyV2) return null
+            if (cachedPhase.phase !in CONSUMPTION_PHASES) return null
+            if (phaseSeriesMap.containsKey(cachedPhase.phase)) return null
+            val status = DataStatus.entries.firstOrNull { it.name == cachedPhase.status }
+                ?: return null
+            if (status != DataStatus.CURRENT && status != DataStatus.STALE) return null
+            if (cachedPhase.receivedAtMillis <= 0L) return null
+            if (!cachedPhase.latestValue.isFinite()) return null
+            phaseSeriesMap[cachedPhase.phase] = MeasurementSeries(
+                dataPoint = DataPoint.CONSUMPTION,
+                sourceCode = cachedPhase.sourceCode,
+                unit = DataPoint.CONSUMPTION.unit,
+                kind = MeasurementKind.CURRENT,
+                status = status,
+                points = emptyList(),
+                windowSeconds = null,
+                source = MeasurementSource.VRM_MQTT,
+                receivedAt = Timestamp.fromMillis(cachedPhase.receivedAtMillis),
+                latestValue = cachedPhase.latestValue,
+            )
+        }
+
         val hasUsableValue = seriesMap.values.any { series ->
             val valid = series.status == DataStatus.CURRENT || series.status == DataStatus.STALE
             valid && (series.latestValue != null || series.points.isNotEmpty())
+        } || phaseSeriesMap.values.any { series ->
+            val valid = series.status == DataStatus.CURRENT || series.status == DataStatus.STALE
+            valid && series.latestValue != null
         }
         if (!hasUsableValue) return null
 
@@ -239,6 +296,7 @@ object MeasurementCacheCodec {
             snapshot = MeasurementSnapshot(
                 series = seriesMap,
                 unknownCodes = cached.unknownCodes.toSet(),
+                consumptionPhaseSeries = phaseSeriesMap,
             ),
             fetchedAt = Timestamp.fromMillis(cached.fetchedAtEpochMillis),
             freshnessMaxAgeMillis = cached.freshnessMaxAgeMillis,

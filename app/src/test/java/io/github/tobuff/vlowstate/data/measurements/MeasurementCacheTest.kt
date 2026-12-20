@@ -409,4 +409,47 @@ class MeasurementCacheTest {
         assertEquals(900L, series.windowSeconds)
         assertNull(series.latestValue)
     }
+
+    @Test
+    fun encodeDecode_roundTripsConsumptionPhases() {
+        val phases = mapOf(
+            "L1" to MeasurementSeries(
+                dataPoint = DataPoint.CONSUMPTION,
+                sourceCode = "N/portal/system/0/Ac/Consumption/L1/Power",
+                unit = MeasurementUnit.WATT,
+                kind = MeasurementKind.CURRENT,
+                status = DataStatus.CURRENT,
+                source = MeasurementSource.VRM_MQTT,
+                receivedAt = Timestamp.fromMillis(1_700_001_900_000L),
+                latestValue = 200.0,
+            ),
+            "L2" to MeasurementSeries(
+                dataPoint = DataPoint.CONSUMPTION,
+                sourceCode = "N/portal/system/0/Ac/Consumption/L2/Power",
+                unit = MeasurementUnit.WATT,
+                kind = MeasurementKind.CURRENT,
+                status = DataStatus.CURRENT,
+                source = MeasurementSource.VRM_MQTT,
+                receivedAt = Timestamp.fromMillis(1_700_001_900_000L),
+                latestValue = 300.0,
+            ),
+        )
+        val original = SiteMeasurements(
+            siteId = 101L,
+            snapshot = MeasurementSnapshot(
+                series = emptyMap(),
+                consumptionPhaseSeries = phases,
+            ),
+            fetchedAt = Timestamp.fromMillis(1_700_001_900_000L),
+            freshnessMaxAgeMillis = 45L * 60L * 1000L,
+        )
+
+        val encoded = MeasurementCacheCodec.encode(original)
+        val decoded = MeasurementCacheCodec.decode(101L, encoded)
+
+        assertEquals(200.0, decoded!!.snapshot.consumptionPhase("L1").value!!, 0.0001)
+        assertEquals(300.0, decoded.snapshot.consumptionPhase("L2").value!!, 0.0001)
+        assertEquals(DataStatus.UNAVAILABLE, decoded.snapshot.consumptionPhase("L3").status)
+        assertNull(decoded.snapshot.consumptionPhase("L3").value)
+    }
 }

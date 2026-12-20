@@ -92,10 +92,6 @@ fun VlowstateApp(
         RootScreen.DASHBOARD -> DashboardApp(
             controller = dashboardController,
             onChangeInstallation = { screen = RootScreen.INSTALLATIONS },
-            onOpenSettings = {
-                settingsBackScreen = RootScreen.DASHBOARD
-                screen = RootScreen.SETTINGS
-            },
         )
         RootScreen.TOKEN_MANAGE -> TokenSetupApp(
             coordinator = tokenCoordinator,

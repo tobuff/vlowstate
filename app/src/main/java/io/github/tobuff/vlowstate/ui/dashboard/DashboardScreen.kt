@@ -27,11 +27,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,13 +56,14 @@ import io.github.tobuff.vlowstate.data.measurements.MeasurementLoadError
 import io.github.tobuff.vlowstate.domain.model.DataPoint
 import io.github.tobuff.vlowstate.domain.model.DataStatus
 import io.github.tobuff.vlowstate.domain.model.Measurement
+import io.github.tobuff.vlowstate.domain.model.MeasurementSnapshot
+import io.github.tobuff.vlowstate.domain.model.SiteMeasurements
 import java.util.Locale
 
 @Composable
 fun DashboardApp(
     controller: DashboardController,
     onChangeInstallation: () -> Unit,
-    onOpenSettings: () -> Unit,
 ) {
     val state by controller.uiState.collectAsState()
 
@@ -71,6 +74,10 @@ fun DashboardApp(
     }
 
     val locale = Locale.getDefault()
+    val nowMillis = rememberLiveClockMillis()
+    var consumptionPhasesVisible by rememberSaveable(state.siteId) {
+        mutableStateOf(false)
+    }
 
     val backDescription = stringResource(R.string.dashboard_back)
 
@@ -116,23 +123,11 @@ fun DashboardApp(
                     )
                 }
             }
-            Row(
+            Text(
+                text = state.siteName ?: stringResource(R.string.dashboard_site_unknown),
+                style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = state.siteName ?: stringResource(R.string.dashboard_site_unknown),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = onOpenSettings,
-                    enabled = !state.isLoading,
-                ) {
-                    Text(stringResource(R.string.settings_title))
-                }
-            }
+            )
 
             val error = state.error
             if (error != null) {
@@ -159,24 +154,53 @@ fun DashboardApp(
                 val current = state.current
                 if (current != null) {
                     val snapshot = current.snapshot.withFreshness(
-                        System.currentTimeMillis(),
+                        nowMillis,
                         current.freshnessMaxAgeMillis,
                     )
                     val measurements = snapshot.measurements()
+                    val newestDataAtMillis = newestLiveDataMillis(current)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .widthIn(max = 420.dp)
+                            .fillMaxWidth()
+                            .offset(y = (-40).dp),
                     ) {
-                        if (shouldShowConnecting(state.connection.status, measurements)) {
-                            ConnectingIndicator(modifier = Modifier.padding(bottom = 8.dp))
-                        }
                         EnergyDashboard(
                             measurements = measurements,
                             locale = locale,
+                            onConsumptionClick = {
+                                consumptionPhasesVisible = !consumptionPhasesVisible
+                            },
+                            consumptionOnClickLabel = stringResource(
+                                R.string.dashboard_consumption_phases_toggle,
+                            ),
+                            consumptionPhases = if (consumptionPhasesVisible) {
+                                {
+                                    ConsumptionPhases(
+                                        snapshot = snapshot,
+                                        locale = locale,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (
+                        shouldShowConnecting(
+                            state.connection.status,
+                            measurements,
+                            newestDataAtMillis,
+                            nowMillis,
+                        )
+                    ) {
+                        ConnectingIndicator(
                             modifier = Modifier
-                                .widthIn(max = 420.dp)
-                                .fillMaxWidth()
-                                .offset(y = (-40).dp),
+                                .align(Alignment.TopCenter)
+                                .padding(top = 4.dp),
                         )
                     }
                 } else {
@@ -202,22 +226,74 @@ internal fun hasCurrentMeasurements(measurements: Map<DataPoint, Measurement>): 
     measurements.values.any { it.status == DataStatus.CURRENT }
 
 /**
- * „Verbinde …“ erscheint auch bei laufendem Verbindungsaufbau oder
- * Wiederverbindungsversuch (z. B. nach WLAN-Verlust), selbst wenn noch
- * aktuell wirkende Werte im Zustand stehen. Bei dauerhaftem Offline-Zustand
- * (z. B. ungültiger Token) bleibt die Fehlermeldung maßgeblich; dort wird
- * „Verbinde …“ nur ohne aktuellen Messwert angezeigt.
+ * Zeitpunkt der neuesten empfangenen Information: der letzte REST-Abruf bzw.
+ * die letzte per MQTT empfangene Nachricht (inklusive Verbrauchsphasen).
+ * Maßeinheit ist die lokale Uhr, damit keine Uhrabweichung zum Server stört.
+ */
+internal fun newestLiveDataMillis(current: SiteMeasurements): Long {
+    var newest = current.fetchedAt.epochMillis
+    current.snapshot.series.values.forEach { series ->
+        val received = series.receivedAt?.epochMillis
+        if (received != null && received > newest) newest = received
+    }
+    current.snapshot.consumptionPhaseSeries.values.forEach { series ->
+        val received = series.receivedAt?.epochMillis
+        if (received != null && received > newest) newest = received
+    }
+    return newest
+}
+
+/**
+ * „Verbinde …“ erscheint bei laufendem Verbindungsaufbau oder
+ * Wiederverbindungsversuch (z. B. nach WLAN-Verlust), ohne aktuellen Messwert
+ * und immer dann, wenn die neuesten Informationen älter als
+ * [CONNECTING_AFTER_DATA_AGE_MILLIS] sind – unabhängig davon, ob die
+ * Broker-Verbindung noch steht.
  */
 internal fun shouldShowConnecting(
     connectionStatus: DashboardConnectionStatus,
     measurements: Map<DataPoint, Measurement>,
-): Boolean = when (connectionStatus) {
-    DashboardConnectionStatus.CONNECTING,
-    DashboardConnectionStatus.RECONNECTING,
-    -> true
-    DashboardConnectionStatus.LIVE,
-    DashboardConnectionStatus.OFFLINE,
-    -> !hasCurrentMeasurements(measurements)
+    newestDataAtMillis: Long,
+    nowMillis: Long,
+): Boolean {
+    if (
+        connectionStatus == DashboardConnectionStatus.CONNECTING ||
+        connectionStatus == DashboardConnectionStatus.RECONNECTING
+    ) {
+        return true
+    }
+    if (!hasCurrentMeasurements(measurements)) return true
+    return nowMillis - newestDataAtMillis > CONNECTING_AFTER_DATA_AGE_MILLIS
+}
+
+/**
+ * Zeigt die drei Verbrauchsphasen unter dem Verbrauchskreis an. Werte ohne
+ * gültigen Messwert erscheinen als Platzhalter, niemals als erfundene `0`.
+ */
+@Composable
+private fun ConsumptionPhases(
+    snapshot: MeasurementSnapshot,
+    locale: Locale,
+    modifier: Modifier = Modifier,
+) {
+    val unavailable = stringResource(R.string.dashboard_value_unavailable)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier.padding(top = 2.dp),
+    ) {
+        listOf("L1", "L2", "L3").forEach { phase ->
+            val measurement = snapshot.consumptionPhase(phase)
+            val value = DashboardFormatter.formatValue(measurement, locale) ?: unavailable
+            Text(
+                text = "$phase: $value",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
 }
 
 @Composable

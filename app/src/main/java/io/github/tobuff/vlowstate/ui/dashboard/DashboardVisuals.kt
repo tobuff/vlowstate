@@ -4,6 +4,7 @@
 package io.github.tobuff.vlowstate.ui.dashboard
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +72,15 @@ private const val ARROW_TIP_INSET_FRACTION = 0.02f
 // Sekunde (100 ms statt ~16 ms) und pausiert im Hintergrund. Das senkt die
 // CPU-Last deutlich, ohne auf die sanfte Pulsbewegung zu verzichten.
 internal const val DASHBOARD_PULSE_FRAME_DELAY_MS = 100L
+
+// Aktualisiert die Altersbewertung der Messwerte im Sekundentakt, damit
+// veraltete Werte und der „Verbinde …“-Hinweis ohne neue Nachricht schnell
+// erkannt werden.
+internal const val DASHBOARD_CLOCK_TICK_MS = 1_000L
+
+// Sind die neuesten empfangenen Informationen älter als dieses Fenster, gilt
+// die Live-Datenversorgung als unterbrochen und „Verbinde …“ erscheint.
+internal const val CONNECTING_AFTER_DATA_AGE_MILLIS = 3_000L
 private const val CENTER_PULSE_PERIOD_MS = 1_800L
 private const val ARROW_PULSE_PERIOD_MS = 1_400L
 private const val CENTER_PULSE_MIN_SCALE = 0.94f
@@ -76,6 +88,9 @@ private const val CENTER_PULSE_SCALE_RANGE = 0.12f
 private const val ARROW_PULSE_MIN_ALPHA = 0.45f
 private const val ARROW_PULSE_ALPHA_RANGE = 0.55f
 private const val ARROW_BASE_ALPHA = 0.9f
+private const val ACTIVE_TILE_PULSE_PERIOD_MS = 1_600L
+private const val ACTIVE_TILE_PULSE_MIN_SCALE = 0.975f
+private const val ACTIVE_TILE_PULSE_SCALE_RANGE = 0.05f
 
 internal fun pulseWave(elapsedMillis: Long, periodMillis: Long): Float {
     if (periodMillis <= 0L) return 0f
@@ -91,6 +106,55 @@ internal fun arrowPulseAlpha(elapsedMillis: Long): Float =
     ARROW_PULSE_MIN_ALPHA +
         ARROW_PULSE_ALPHA_RANGE * pulseWave(elapsedMillis, ARROW_PULSE_PERIOD_MS)
 
+/** Leichtes Pulsieren für aktive Außenkreise (deutlich schwächer als die Mitte). */
+internal fun activeTilePulseScale(elapsedMillis: Long): Float =
+    ACTIVE_TILE_PULSE_MIN_SCALE +
+        ACTIVE_TILE_PULSE_SCALE_RANGE * pulseWave(elapsedMillis, ACTIVE_TILE_PULSE_PERIOD_MS)
+
+/** Aktiv ab mehr als 100 W Betrag und gültigem Messwert (wie die Flusspfeile). */
+internal fun isTilePulseActive(dataPoint: DataPoint, measurement: Measurement?): Boolean =
+    measurement != null &&
+        DashboardFormatter.flowDirection(dataPoint, measurement) != DashboardFlowDirection.NONE
+
+/**
+ * Liefert die aktuelle Uhrzeit und aktualisiert sie im Vordergrund alle
+ * [DASHBOARD_CLOCK_TICK_MS]; im Hintergrund pausiert der Takt.
+ */
+@Composable
+internal fun rememberLiveClockMillis(): Long {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val active = remember(lifecycleOwner) {
+        mutableStateOf(
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        )
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> active.value = true
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP,
+                -> active.value = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        active.value = lifecycleOwner.lifecycle.currentState.isAtLeast(
+            Lifecycle.State.RESUMED,
+        )
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val nowMillis = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(active.value) {
+        if (!active.value) return@LaunchedEffect
+        while (isActive) {
+            nowMillis.longValue = System.currentTimeMillis()
+            delay(DASHBOARD_CLOCK_TICK_MS)
+        }
+    }
+    return nowMillis.longValue
+}
+
 internal val PvColor = Color(0xFFE3A23B)
 internal val GridColor = Color(0xFF6B7FD7)
 internal val ConsumptionColor = Color(0xFF3E9A86)
@@ -104,6 +168,9 @@ internal fun EnergyDashboard(
     measurements: Map<DataPoint, Measurement>,
     locale: Locale,
     modifier: Modifier = Modifier,
+    onConsumptionClick: (() -> Unit)? = null,
+    consumptionOnClickLabel: String? = null,
+    consumptionPhases: (@Composable () -> Unit)? = null,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val pulseActive = remember(lifecycleOwner) {
@@ -156,6 +223,7 @@ internal fun EnergyDashboard(
             measurement = measurements.getValue(DataPoint.PV_POWER),
             locale = locale,
             size = outerSize,
+            pulseMillis = { pulseMillis.longValue },
             modifier = Modifier.align(Alignment.TopCenter),
         )
         FlowTile(
@@ -163,6 +231,7 @@ internal fun EnergyDashboard(
             measurement = measurements.getValue(DataPoint.GRID_NET_POWER),
             locale = locale,
             size = outerSize,
+            pulseMillis = { pulseMillis.longValue },
             modifier = Modifier.align(Alignment.CenterStart),
         )
         FlowTile(
@@ -170,8 +239,24 @@ internal fun EnergyDashboard(
             measurement = measurements.getValue(DataPoint.CONSUMPTION),
             locale = locale,
             size = outerSize,
+            pulseMillis = { pulseMillis.longValue },
+            onClick = onConsumptionClick,
+            onClickLabel = consumptionOnClickLabel,
             modifier = Modifier.align(Alignment.CenterEnd),
         )
+        if (consumptionPhases != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(
+                        y = maxWidth * (0.5f + OUTER_TILE_FRACTION / 2f) + 8.dp,
+                    )
+                    .width(outerSize),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                consumptionPhases()
+            }
+        }
         FlowTile(
             dataPoint = DataPoint.BATTERY_SOC,
             measurement = measurements.getValue(DataPoint.BATTERY_SOC),
@@ -179,6 +264,7 @@ internal fun EnergyDashboard(
             batteryTemperature = measurements.getValue(DataPoint.BATTERY_TEMPERATURE),
             locale = locale,
             size = outerSize,
+            pulseMillis = { pulseMillis.longValue },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
@@ -206,11 +292,19 @@ private fun FlowTile(
     measurement: Measurement,
     locale: Locale,
     size: Dp,
+    pulseMillis: () -> Long,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
     batteryPower: Measurement? = null,
     batteryTemperature: Measurement? = null,
 ) {
     val color = tileColor(dataPoint)
+    val pulseActive = if (dataPoint == DataPoint.BATTERY_SOC) {
+        isTilePulseActive(DataPoint.BATTERY_POWER, batteryPower)
+    } else {
+        isTilePulseActive(dataPoint, measurement)
+    }
     val valueText = DashboardFormatter.formatValue(measurement, locale)
         ?: stringResource(R.string.dashboard_value_unavailable)
     val syncing = DashboardFormatter.displayStatus(measurement.status) !=
@@ -227,10 +321,33 @@ private fun FlowTile(
     }
 
     Box(
-        modifier = modifier.size(size),
+        modifier = modifier
+            .size(size)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        onClickLabel = onClickLabel,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Circle3D(color = color, modifier = Modifier.matchParentSize())
+        Circle3D(
+            color = color,
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    if (pulseActive) {
+                        val scale = activeTilePulseScale(pulseMillis())
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                },
+        )
         if (dataPoint == DataPoint.BATTERY_SOC) {
             Box(
                 modifier = Modifier

@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -56,6 +57,8 @@ data class LiveConnectionState(
     val siteId: Long? = null,
     val error: LiveConnectionError? = null,
     val attempt: Int = 0,
+    /** Verbunden, aber seit längerer Zeit keine eingehenden Live-Daten mehr. */
+    val dataStalled: Boolean = false,
 )
 
 fun interface LiveSnapshotRefresher {
@@ -432,6 +435,15 @@ class ForegroundLiveCoordinator(
                         keepAliveWait(keepAliveIntervalMillis)
                         if (generation != sessionGeneration) break
                         val silentForMillis = clock() - lastInboundAtMillis
+                        if (silentForMillis >= VrmMqttConfig.LIVE_DATA_STALL_TIMEOUT_MILLIS) {
+                            _state.update { current ->
+                                if (current.status == LiveConnectionStatus.LIVE) {
+                                    current.copy(dataStalled = true)
+                                } else {
+                                    current
+                                }
+                            }
+                        }
                         val keepAliveError = sendKeepAlive(
                             portalId = connection.portalId,
                             suppressRepublish = silentForMillis <
@@ -568,6 +580,15 @@ class ForegroundLiveCoordinator(
     ) {
         if (generation != sessionGeneration) return
         if (_state.value.status != LiveConnectionStatus.LIVE) return
+        if (_state.value.dataStalled) {
+            _state.update { current ->
+                if (current.status == LiveConnectionStatus.LIVE) {
+                    current.copy(dataStalled = false)
+                } else {
+                    current
+                }
+            }
+        }
         val receivedAt = Timestamp.fromMillis(clock())
         val translation = translator.translate(portalId, topic, payload, receivedAt)
         if (translation is VrmNotificationTranslation.Update) {

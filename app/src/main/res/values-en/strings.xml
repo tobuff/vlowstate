@@ -71,6 +71,7 @@
     <string name="dashboard_error_no_site">No installation selected. Please select an installation.</string>
 
     <string name="dashboard_value_unavailable">–</string>
+    <string name="dashboard_consumption_phases_toggle">Show or hide consumption by phase</string>
     <string name="dashboard_syncing">Syncing…</string>
     <string name="dashboard_energy_since_midnight">Since 00:00</string>
     <string name="dashboard_energy_last_24h">Last 24 hours</string>

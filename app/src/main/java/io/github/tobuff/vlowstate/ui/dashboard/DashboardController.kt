@@ -59,10 +59,17 @@ fun mapLiveConnectionState(state: LiveConnectionState): DashboardConnectionUi = 
         status = DashboardConnectionStatus.CONNECTING,
         error = null,
     )
-    LiveConnectionStatus.LIVE -> DashboardConnectionUi(
-        status = DashboardConnectionStatus.LIVE,
-        error = null,
-    )
+    LiveConnectionStatus.LIVE -> if (state.dataStalled) {
+        DashboardConnectionUi(
+            status = DashboardConnectionStatus.RECONNECTING,
+            error = LiveConnectionError.NETWORK_UNAVAILABLE,
+        )
+    } else {
+        DashboardConnectionUi(
+            status = DashboardConnectionStatus.LIVE,
+            error = null,
+        )
+    }
     LiveConnectionStatus.RECONNECTING -> DashboardConnectionUi(
         status = DashboardConnectionStatus.RECONNECTING,
         error = state.error,

@@ -861,6 +861,29 @@ class ForegroundLiveCoordinatorTest {
         )
     }
 
+    @Test
+    fun prolongedSilenceFlagsDataStallAndNextInboundMessageClearsIt() = withFixture { fixture ->
+        fixture.coordinator.start(101L)
+        fixture.coordinator.awaitState { it.status == LiveConnectionStatus.LIVE }
+        awaitCondition {
+            fixture.transport.keepAliveCalls.size == 1 &&
+                fixture.snapshot.sites.size == 1
+        }
+        assertFalse(fixture.coordinator.state.value.dataStalled)
+
+        fixture.now += VrmMqttConfig.LIVE_DATA_STALL_TIMEOUT_MILLIS
+        fixture.keepAliveTicks.trySend(Unit)
+        awaitCondition { fixture.coordinator.state.value.dataStalled }
+        assertEquals(LiveConnectionStatus.LIVE, fixture.coordinator.state.value.status)
+
+        fixture.transport.emit(
+            "N/$portalId/system/0/Dc/Battery/Soc",
+            """{"value":71.0}""",
+        )
+        awaitCondition { !fixture.coordinator.state.value.dataStalled }
+        assertEquals(1, fixture.updates.size)
+    }
+
     companion object {
         private val testSslSocketFactory: SSLSocketFactory by lazy {
             val pem = checkNotNull(

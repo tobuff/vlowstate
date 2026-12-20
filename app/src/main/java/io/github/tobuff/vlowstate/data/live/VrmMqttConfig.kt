@@ -51,6 +51,14 @@ object VrmMqttConfig {
      * einen vollständigen Republish auszulösen.
      */
     const val KEEPALIVE_RESYNC_SILENCE_MILLIS: Long = 2 * KEEPALIVE_INTERVAL_MILLIS
+
+    /**
+     * Bleibt die Datenquelle trotz verbundener MQTT-Sitzung länger als drei
+     * Keepalive-Intervalle stumm (z. B. WLAN-Ausfall des GX), gilt die
+     * Live-Datenversorgung als gestört. Die Oberfläche zeigt dann wieder
+     * „Verbinde …“, obwohl die Broker-Verbindung selbst noch steht.
+     */
+    const val LIVE_DATA_STALL_TIMEOUT_MILLIS: Long = 3 * KEEPALIVE_INTERVAL_MILLIS
     const val KEEPALIVE_PAYLOAD_SUPPRESS_REPUBLISH: String =
         "{\"keepalive-options\":[\"suppress-republish\"]}"
 

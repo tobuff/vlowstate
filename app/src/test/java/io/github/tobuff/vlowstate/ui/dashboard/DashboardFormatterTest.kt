@@ -7,7 +7,11 @@ import io.github.tobuff.vlowstate.domain.model.DataPoint
 import io.github.tobuff.vlowstate.domain.model.DataStatus
 import io.github.tobuff.vlowstate.domain.model.Measurement
 import io.github.tobuff.vlowstate.domain.model.MeasurementKind
+import io.github.tobuff.vlowstate.domain.model.MeasurementSeries
+import io.github.tobuff.vlowstate.domain.model.MeasurementSnapshot
 import io.github.tobuff.vlowstate.domain.model.MeasurementUnit
+import io.github.tobuff.vlowstate.domain.model.MeasurementSource
+import io.github.tobuff.vlowstate.domain.model.SiteMeasurements
 import io.github.tobuff.vlowstate.domain.model.Timestamp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -341,13 +345,59 @@ class DashboardFormatterTest {
                 status = DataStatus.STALE,
             ),
         )
-        assertTrue(shouldShowConnecting(DashboardConnectionStatus.CONNECTING, current))
-        assertTrue(shouldShowConnecting(DashboardConnectionStatus.RECONNECTING, current))
-        assertFalse(shouldShowConnecting(DashboardConnectionStatus.LIVE, current))
-        assertTrue(shouldShowConnecting(DashboardConnectionStatus.LIVE, stale))
-        assertFalse(shouldShowConnecting(DashboardConnectionStatus.OFFLINE, current))
-        assertTrue(shouldShowConnecting(DashboardConnectionStatus.OFFLINE, stale))
-        assertTrue(shouldShowConnecting(DashboardConnectionStatus.RECONNECTING, emptyMap()))
+        val now = 10_000L
+        assertTrue(shouldShowConnecting(DashboardConnectionStatus.CONNECTING, current, now, now))
+        assertTrue(shouldShowConnecting(DashboardConnectionStatus.RECONNECTING, current, now, now))
+        assertFalse(shouldShowConnecting(DashboardConnectionStatus.LIVE, current, now, now))
+        assertTrue(shouldShowConnecting(DashboardConnectionStatus.LIVE, stale, now, now))
+        assertFalse(shouldShowConnecting(DashboardConnectionStatus.OFFLINE, current, now, now))
+        assertTrue(shouldShowConnecting(DashboardConnectionStatus.OFFLINE, stale, now, now))
+        assertTrue(shouldShowConnecting(DashboardConnectionStatus.RECONNECTING, emptyMap(), now, now))
+        // Verbindung steht noch, aber die neuesten Informationen sind zu alt.
+        assertFalse(
+            shouldShowConnecting(
+                DashboardConnectionStatus.LIVE,
+                current,
+                now - CONNECTING_AFTER_DATA_AGE_MILLIS,
+                now,
+            ),
+        )
+        assertTrue(
+            shouldShowConnecting(
+                DashboardConnectionStatus.LIVE,
+                current,
+                now - CONNECTING_AFTER_DATA_AGE_MILLIS - 1L,
+                now,
+            ),
+        )
+    }
+
+    @Test
+    fun newestLiveDataMillis_usesFetchedAtAndLatestMqttReceiveTime() {
+        val fetchedAt = Timestamp.fromMillis(1_000L)
+        val snapshot = MeasurementSnapshot(
+            series = mapOf(
+                DataPoint.PV_POWER to MeasurementSeries(
+                    dataPoint = DataPoint.PV_POWER,
+                    sourceCode = "N/123/pvinverter/1/Ac/Power",
+                    unit = MeasurementUnit.WATT,
+                    kind = MeasurementKind.CURRENT,
+                    status = DataStatus.CURRENT,
+                    source = MeasurementSource.VRM_MQTT,
+                    receivedAt = Timestamp.fromMillis(4_000L),
+                    latestValue = 500.0,
+                ),
+            ),
+        )
+        val site = SiteMeasurements(
+            siteId = 1L,
+            snapshot = snapshot,
+            fetchedAt = fetchedAt,
+            freshnessMaxAgeMillis = 60_000L,
+        )
+        assertEquals(4_000L, newestLiveDataMillis(site))
+        val withoutMqtt = site.copy(snapshot = MeasurementSnapshot(emptyMap()))
+        assertEquals(1_000L, newestLiveDataMillis(withoutMqtt))
     }
 
     @Test

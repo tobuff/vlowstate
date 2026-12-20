@@ -70,6 +70,7 @@
     <string name="dashboard_error_no_site">Es ist keine Anlage ausgewählt. Bitte wähle eine Anlage aus.</string>
 
     <string name="dashboard_value_unavailable">–</string>
+    <string name="dashboard_consumption_phases_toggle">Verbrauch nach Phasen ein- oder ausblenden</string>
     <string name="dashboard_syncing">Syncing…</string>
     <string name="dashboard_energy_since_midnight">Seit 0:00 Uhr</string>
     <string name="dashboard_energy_last_24h">In den letzten 24h</string>

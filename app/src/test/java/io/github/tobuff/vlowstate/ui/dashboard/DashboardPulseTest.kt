@@ -40,6 +40,17 @@ class DashboardPulseTest {
     }
 
     @Test
+    fun activeTilePulseIsGentlerThanCenterPulse() {
+        val samples = (0L..1_600L step 100L).map { activeTilePulseScale(it) }
+        assertTrue(samples.all { it in 0.975f..1.025f })
+        assertEquals(0.975f, activeTilePulseScale(0L), 0.0001f)
+        assertEquals(1.025f, activeTilePulseScale(800L), 0.0001f)
+        val centerRange = centerPulseScale(900L) - centerPulseScale(0L)
+        val tileRange = activeTilePulseScale(800L) - activeTilePulseScale(0L)
+        assertTrue(tileRange < centerRange)
+    }
+
+    @Test
     fun animationUpdatesAtTenFramesPerSecond() {
         assertEquals(100L, DASHBOARD_PULSE_FRAME_DELAY_MS)
     }

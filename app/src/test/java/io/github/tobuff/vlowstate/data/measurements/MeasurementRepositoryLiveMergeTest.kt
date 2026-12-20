@@ -502,10 +502,19 @@ class MeasurementRepositoryLiveMergeTest {
         assertTrue(consumption.sourceCode!!.contains(l2))
         assertTrue(consumption.sourceCode!!.contains(l3))
 
+        val snapshot = repository.state.value.current!!.snapshot
+        assertEquals(200.0, snapshot.consumptionPhase("L1").value!!, 0.0001)
+        assertEquals(300.0, snapshot.consumptionPhase("L2").value!!, 0.0001)
+        assertEquals(100.0, snapshot.consumptionPhase("L3").value!!, 0.0001)
+        assertEquals(MeasurementSource.VRM_MQTT, snapshot.consumptionPhase("L1").source)
+
         val cached = MeasurementCacheCodec.decode(101L, cache.payloadFor(101L)!!)!!
         val cachedConsumption = cached.snapshot.measurement(DataPoint.CONSUMPTION)
         assertEquals(MeasurementSource.VRM_MQTT, cachedConsumption.source)
         assertEquals(600.0, cachedConsumption.value!!, 0.0001)
+        assertEquals(200.0, cached.snapshot.consumptionPhase("L1").value!!, 0.0001)
+        assertEquals(300.0, cached.snapshot.consumptionPhase("L2").value!!, 0.0001)
+        assertEquals(100.0, cached.snapshot.consumptionPhase("L3").value!!, 0.0001)
     }
 
     @Test

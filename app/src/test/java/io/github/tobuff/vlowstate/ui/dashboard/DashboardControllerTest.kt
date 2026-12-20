@@ -194,6 +194,15 @@ class DashboardControllerTest {
                 LiveConnectionState(status = LiveConnectionStatus.LIVE),
             ).status,
         )
+        assertEquals(
+            DashboardConnectionStatus.RECONNECTING,
+            mapLiveConnectionState(
+                LiveConnectionState(
+                    status = LiveConnectionStatus.LIVE,
+                    dataStalled = true,
+                ),
+            ).status,
+        )
 
         val reconnecting = mapLiveConnectionState(
             LiveConnectionState(

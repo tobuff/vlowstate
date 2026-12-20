@@ -505,6 +505,7 @@ class MeasurementRepository(
             snapshot = MeasurementSnapshot(
                 series = series,
                 unknownCodes = layers.unknownCodes,
+                consumptionPhaseSeries = layers.consumptionPhases.toMap(),
             ),
             fetchedAt = layers.fetchedAt,
             freshnessMaxAgeMillis = layers.freshnessMaxAgeMillis,
@@ -530,7 +531,9 @@ class MeasurementRepository(
             restSeries = rest,
             mqttSeries = mqtt,
             mqttSources = sources,
-            consumptionPhases = mutableMapOf(),
+            consumptionPhases = data.snapshot.consumptionPhaseSeries
+                .filterKeys { it in CONSUMPTION_PHASES }
+                .toMutableMap(),
             fetchedAt = data.fetchedAt,
             freshnessMaxAgeMillis = data.freshnessMaxAgeMillis,
             unknownCodes = data.snapshot.unknownCodes,

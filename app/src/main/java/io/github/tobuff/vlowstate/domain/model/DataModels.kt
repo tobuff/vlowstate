@@ -266,10 +266,17 @@ data class MeasurementSeries(
 data class MeasurementSnapshot(
     val series: Map<DataPoint, MeasurementSeries>,
     val unknownCodes: Set<String> = emptySet(),
+    /** Verbrauchsphasen `L1`–`L3` aus MQTT-Live, sofern vorhanden. */
+    val consumptionPhaseSeries: Map<String, MeasurementSeries> = emptyMap(),
 ) {
     fun measurement(dataPoint: DataPoint): Measurement =
         series[dataPoint]?.latest()
             ?: Measurement.unavailable(dataPoint, MeasurementKind.AVERAGE_15_MIN)
+
+    /** Liefert den aktuellen Verbrauch einer Phase (`L1`–`L3`) oder „nicht verfügbar“. */
+    fun consumptionPhase(phase: String): Measurement =
+        consumptionPhaseSeries[phase]?.latest()
+            ?: Measurement.unavailable(DataPoint.CONSUMPTION, MeasurementKind.CURRENT)
 
     fun measurements(): Map<DataPoint, Measurement> =
         DataPoint.entries.associateWith { measurement(it) }
@@ -284,6 +291,9 @@ data class MeasurementSnapshot(
         require(maxAgeMillis >= 0L)
         return copy(
             series = series.mapValues { (_, s) ->
+                s.withFreshness(nowEpochMillis, maxAgeMillis)
+            },
+            consumptionPhaseSeries = consumptionPhaseSeries.mapValues { (_, s) ->
                 s.withFreshness(nowEpochMillis, maxAgeMillis)
             },
         )
