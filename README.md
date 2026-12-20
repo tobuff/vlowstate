@@ -40,7 +40,7 @@ Vlowstate ist eine schlanke, native Android-App für Messwerte beliebiger Victro
 
 ## F-Droid
 
-Fastlane-Metadaten, Rezeptvorlage (`f-droid/io.github.tobuff.vlowstate.yml`) und reproduzierbarer Build sind vorbereitet. Die Einreichung ist wegen der F-Droid-Regel zu sechs Monaten öffentlicher Entwicklung erst ab 16. Juni 2027 möglich; die Aufnahme entscheidet F-Droid. Falls F-Droid mit eigenem Schlüssel signiert, ist vor der Installation der F-Droid-Version eine Neuinstallation nötig (vorher deinstallieren; lokale Daten gehen dabei verloren).
+Fastlane-Metadaten, Rezeptvorlage (`f-droid/io.github.tobuff.vlowstate.yml`) und reproduzierbarer Build sind vorbereitet; Details in [docs/etappe-18-f-droid-vorbereitung.md](docs/etappe-18-f-droid-vorbereitung.md) und [docs/f-droid-einreichung.md](docs/f-droid-einreichung.md). Die Einreichung ist wegen der F-Droid-Regel zu sechs Monaten öffentlicher Entwicklung erst ab 16. Juni 2027 möglich; die Aufnahme entscheidet F-Droid. Falls F-Droid mit eigenem Schlüssel signiert, ist vor der Installation der F-Droid-Version eine Deinstallation nötig (lokale Daten gehen dabei verloren).
 
 ## Unabhängigkeit und Lizenz
 
