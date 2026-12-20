@@ -182,8 +182,10 @@ object VrmStatsTranslator {
         if (element.size !in 2..4) return null
         val timestampMillis = element[0].asEpochMillis() ?: return null
         val mean = element[1].asFiniteDouble() ?: return null
-        val min = element.getOrNull(2)?.let { it.asFiniteDouble() ?: return null }
-        val max = element.getOrNull(3)?.let { it.asFiniteDouble() ?: return null }
+        // Fehlende oder nicht-numerische Min-/Max-Angaben (z. B. null) werden
+        // als nicht vorhanden behandelt und verwerfen nicht die ganze Reihe.
+        val min = element.getOrNull(2)?.asFiniteDouble()
+        val max = element.getOrNull(3)?.asFiniteDouble()
         return MeasurementPoint(
             timestamp = Timestamp.fromMillis(timestampMillis),
             mean = mean,

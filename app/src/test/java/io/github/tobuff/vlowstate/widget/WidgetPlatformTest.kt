@@ -88,6 +88,7 @@ class WidgetPlatformTest {
         assertTrue(worker.contains("WidgetUpdatePlan.build"))
         assertTrue(worker.contains("widgetDataRepository.refresh"))
         assertTrue(worker.contains("WidgetCatalog.updateAll(context)"))
+        assertTrue(worker.contains("Result.retry()"))
 
         val scheduler = projectFile(
             "src/main/java/io/github/tobuff/vlowstate/widget/WidgetUpdateScheduler.kt",
@@ -96,6 +97,7 @@ class WidgetPlatformTest {
         assertTrue(scheduler.contains("PeriodicWorkRequestBuilder"))
         assertTrue(scheduler.contains("enqueueUniquePeriodicWork"))
         assertTrue(scheduler.contains("enqueueUniqueWork"))
+        assertTrue(scheduler.contains("ExistingWorkPolicy.REPLACE"))
         assertFalse(scheduler.contains("setForeground"))
         assertFalse(scheduler.contains("setExpedited"))
 

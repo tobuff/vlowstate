@@ -247,6 +247,31 @@ class VrmStatsTranslatorTest {
     }
 
     @Test
+    fun nullOrNonNumericMinMaxKeepTheSeriesValid() {
+        val snapshot = success(
+            """
+            {"success":true,"records":{
+              "bs":[[1700000100000,55.2,null,null]],
+              "consumption":[[1700000100000,810.0,false,"kaputt"]],
+              "solar_yield":[[1700000100000,1380.0]]
+            }}
+            """.trimIndent(),
+        )
+
+        val soc = snapshot.measurement(DataPoint.BATTERY_SOC)
+        assertEquals(DataStatus.CURRENT, soc.status)
+        assertEquals(55.2, soc.value!!, 0.0001)
+        assertNull(soc.min)
+        assertNull(soc.max)
+
+        val consumption = snapshot.measurement(DataPoint.CONSUMPTION)
+        assertEquals(DataStatus.CURRENT, consumption.status)
+        assertEquals(810.0, consumption.value!!, 0.0001)
+        assertNull(consumption.min)
+        assertNull(consumption.max)
+    }
+
+    @Test
     fun invalidJsonAndApiErrorsReturnFailureInsteadOfCrashing() {
         assertEquals(
             StatsTranslationResult.Failure(TranslationError.INVALID_JSON),

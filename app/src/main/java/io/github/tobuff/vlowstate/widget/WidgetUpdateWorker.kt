@@ -34,24 +34,34 @@ class WidgetUpdateWorker(
                 assignedSiteIdOf = { widgetId -> app.widgetAssignmentStorage.readSiteId(widgetId) },
                 selectedSiteId = app.installationCoordinator.selectedSiteId(),
             )
+            var failed = false
             for (plan in plans) {
                 try {
-                    app.widgetDataRepository.refresh(
+                    val refreshed = app.widgetDataRepository.refresh(
                         siteId = plan.siteId,
                         includeGridImport = plan.needsGridImport,
                     )
+                    if (!refreshed) failed = true
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // Cache behalten; der nächste periodische Lauf versucht es erneut.
+                    // Cache behalten; ein Wiederholungslauf versucht es erneut.
+                    failed = true
                 }
             }
             WidgetCatalog.updateAll(context)
+            if (failed && runAttemptCount < MAX_REFRESH_ATTEMPTS) {
+                return Result.retry()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Ein Zeichenfehler darf den periodischen Lauf nicht eskalieren lassen.
         }
         return Result.success()
+    }
+
+    private companion object {
+        const val MAX_REFRESH_ATTEMPTS = 3
     }
 }

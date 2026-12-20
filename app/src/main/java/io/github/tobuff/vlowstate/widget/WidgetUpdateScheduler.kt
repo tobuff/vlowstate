@@ -42,9 +42,12 @@ object WidgetUpdateScheduler {
         val request = OneTimeWorkRequestBuilder<WidgetUpdateWorker>()
             .setConstraints(Constraints.NONE)
             .build()
+        // REPLACE statt KEEP: Ein Lauf, der noch vor dem Binden des Widgets
+        // gestartet wurde, darf den direkten Lauf nach dem Hinzufügen bzw.
+        // Konfigurieren nicht verdrängen.
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
             IMMEDIATE_WORK_NAME,
-            ExistingWorkPolicy.KEEP,
+            ExistingWorkPolicy.REPLACE,
             request,
         )
     }
